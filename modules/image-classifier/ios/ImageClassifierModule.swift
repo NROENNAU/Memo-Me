@@ -148,22 +148,128 @@ private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
   }
 }
 
-// MARK: - "scene": Gesamtbild-Klassifikation für Szenenbestandteile
+// MARK: - "scene": Gesamtbild-Klassifikation + Lokalisierung
 
-// Große Szenenbestandteile ohne harte Kontur (Himmel, Meer, Berge, Wald,
-// ...) kann kein Objekterkennungsmodell sinnvoll als "Objekt mit
-// Begrenzung" liefern - dafür wird stattdessen ganz normal das gesamte
-// Foto klassifiziert (wie classifyImage) und mehrere Top-Labels
-// zurückgegeben, statt eine Position vorzutäuschen, die es so nicht gibt.
-// x/y/width/height sind hier reine Platzhalter und werden auf der
-// JS-Seite für diese Art Treffer ignoriert.
-private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
+// Szenen-Labels werden über überlappende Fenster lokalisiert: 4x4 Ausschnitte
+// mit je 40 % Kantenlänge und 20 % Schrittweite decken das Foto vollständig ab.
+private let sceneWindowGridSize = 4
+private let sceneWindowSize: CGFloat = 0.4
+private let sceneWindowStride: CGFloat = 0.2
+// Nur Labels, die die JS-Seite überhaupt verwenden würde, lohnen die
+// Lokalisierung (gleiche Schwelle wie MIN_CONFIDENCE in vocabService).
+private let minSceneLabelConfidence: Float = 0.3
+// Erreicht kein Fenster diese Konfidenz, ist das Label nur im Gesamtbild
+// erkennbar - dann lieber keine Position als eine geratene.
+private let minLocalizedWindowConfidence: Float = 0.35
+// Nachbarfenster fließen in die Position ein, wenn sie fast so stark sind wie
+// das beste Fenster - das verfeinert das grobe Fensterraster.
+private let sceneNeighborWeightRatio: Float = 0.7
+
+private struct SceneWindow {
+  let center: CGPoint
+  let scores: [String: Float]
+}
+
+private func classify(_ cgImage: CGImage) -> [VNClassificationObservation] {
   let request = VNClassifyImageRequest()
   let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
   try? handler.perform([request])
+  return request.results ?? []
+}
 
-  return (request.results ?? []).prefix(maxSceneLabelCandidates).map { observation in
-    [
+private func classifySceneWindows(of cgImage: CGImage) -> [SceneWindow] {
+  let imageWidth = CGFloat(cgImage.width)
+  let imageHeight = CGFloat(cgImage.height)
+  var windows: [SceneWindow] = []
+
+  for row in 0..<sceneWindowGridSize {
+    for col in 0..<sceneWindowGridSize {
+      let originX = CGFloat(col) * sceneWindowStride
+      let originY = CGFloat(row) * sceneWindowStride
+      let pixelRect = CGRect(
+        x: originX * imageWidth,
+        y: originY * imageHeight,
+        width: sceneWindowSize * imageWidth,
+        height: sceneWindowSize * imageHeight
+      ).integral
+
+      var scores: [String: Float] = [:]
+      if let crop = cgImage.cropping(to: pixelRect) {
+        for observation in classify(crop) {
+          scores[observation.identifier] = observation.confidence
+        }
+      }
+      windows.append(
+        SceneWindow(
+          center: CGPoint(x: originX + sceneWindowSize / 2, y: originY + sceneWindowSize / 2),
+          scores: scores
+        )
+      )
+    }
+  }
+  return windows
+}
+
+// Fragt nicht "was ist in diesem Ausschnitt?" (das lieferte früher z. B.
+// "Baum" auf Gesichtern), sondern nur "wo im Foto ist das Label, das das
+// Gesamtbild schon sicher enthält, am stärksten?".
+private func localize(_ identifier: String, in windows: [SceneWindow]) -> CGPoint? {
+  let scores = windows.map { $0.scores[identifier] ?? 0 }
+  guard let bestIndex = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return nil }
+  let bestScore = scores[bestIndex]
+  guard bestScore >= minLocalizedWindowConfidence else { return nil }
+
+  let bestRow = bestIndex / sceneWindowGridSize
+  let bestCol = bestIndex % sceneWindowGridSize
+  var weightSum: CGFloat = 0
+  var weightedX: CGFloat = 0
+  var weightedY: CGFloat = 0
+
+  for (index, score) in scores.enumerated() {
+    let row = index / sceneWindowGridSize
+    let col = index % sceneWindowGridSize
+    // Nur direkte Nachbarn: zwei getrennte Bereiche (z. B. Palmen links und
+    // rechts) sollen nicht zu einem Punkt in der Mitte dazwischen gemittelt
+    // werden.
+    guard abs(row - bestRow) <= 1, abs(col - bestCol) <= 1,
+      score >= bestScore * sceneNeighborWeightRatio
+    else { continue }
+    let weight = CGFloat(score)
+    weightedX += windows[index].center.x * weight
+    weightedY += windows[index].center.y * weight
+    weightSum += weight
+  }
+
+  return CGPoint(x: weightedX / weightSum, y: weightedY / weightSum)
+}
+
+// Szenenbestandteile ohne harte Kontur (Himmel, Meer, Blumen, Wald, ...)
+// kennt das Objekterkennungsmodell nicht. Sie kommen aus der
+// Gesamtbild-Klassifikation und werden, wo eindeutig möglich, über die
+// Fenster lokalisiert. width/height = 0 bedeutet: keine Position gefunden.
+private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
+  let topLabels = classify(cgImage)
+    .sorted { $0.confidence > $1.confidence }
+    .prefix(maxSceneLabelCandidates)
+
+  let windows =
+    topLabels.contains { $0.confidence >= minSceneLabelConfidence }
+    ? classifySceneWindows(of: cgImage) : []
+
+  return topLabels.map { observation -> [String: Any] in
+    if observation.confidence >= minSceneLabelConfidence,
+      let point = localize(observation.identifier, in: windows)
+    {
+      return [
+        "identifier": observation.identifier,
+        "confidence": observation.confidence,
+        "x": point.x,
+        "y": point.y,
+        "width": sceneWindowSize,
+        "height": sceneWindowSize,
+      ]
+    }
+    return [
       "identifier": observation.identifier,
       "confidence": observation.confidence,
       "x": 0.5,
@@ -199,12 +305,10 @@ public class ImageClassifierModule: Module {
     //    Rucksack, Flasche, ...) über ein echtes, mitgeliefertes
     //    Objekterkennungsmodell. Liefert eine echte, zum Objekt passende
     //    Begrenzung.
-    // 2) "scene" - große Szenenbestandteile ohne harte Kontur (Himmel,
-    //    Wasser, Berge, Wald, ...), für die es bewusst keine erfundene
-    //    Position gibt (siehe detectSceneLabels).
-    // Die Unterscheidung "thing" vs. "scene" trifft erst das Vokabular auf
-    // der JS-Seite (jeder Eintrag trägt dort selbst sein `kind`) - hier
-    // werden einfach beide Quellen zusammen zurückgegeben.
+    // 2) "scene" - Szenenbestandteile ohne harte Kontur (Himmel, Wasser,
+    //    Blumen, Wald, ...) aus der Gesamtbild-Klassifikation, wo möglich
+    //    über Bildfenster lokalisiert (siehe detectSceneLabels).
+    // Objekttreffer stehen zuerst, danach die Szenen-Labels.
     AsyncFunction("detectObjects") { (localUri: String) -> [[String: Any]] in
       let cgImage = try loadCGImage(localUri: localUri, maxDimension: maxObjectDetectionDimension)
 

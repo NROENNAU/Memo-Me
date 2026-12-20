@@ -1,7 +1,7 @@
 {
   "name": "image-classifier",
-  "version": "0.4.0",
-  "description": "On-device image classification and real object detection (Apple YOLOv3Tiny / TensorFlow Lite COCO-SSD MobileNetV1, both bundled, no network calls) used to filter out screenshots/documents from the quiz photo pool and to place vocabulary markers precisely on real detected objects, with scene-level labels (sky, sea, forest, ...) surfaced separately without a position claim.",
+  "version": "0.5.0",
+  "description": "On-device image classification and real object detection (Apple YOLOv3Tiny / TensorFlow Lite COCO-SSD MobileNetV1, both bundled, no network calls) used to filter out screenshots/documents from the quiz photo pool and to place vocabulary markers precisely on real detected objects, plus localization of scene-level labels (sky, flowers, sea, ...) via overlapping image windows.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "license": "UNLICENSED",

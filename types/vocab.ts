@@ -39,15 +39,6 @@ export interface VocabTranslation {
   example: string;
 }
 
-// 'thing': ein klar abgegrenzter Gegenstand, den das echte
-// Objekterkennungsmodell (siehe modules/image-classifier, detectObjects)
-// mit einer tatsächlichen Begrenzung liefern kann (Person, Hund, Auto, ...).
-// 'scene': ein großer Szenenbestandteil ohne harte Kontur (Himmel, Meer,
-// Wald, ...), für den es bewusst keine erfundene Position gibt - kommt nur
-// aus der Gesamtbild-Klassifikation und wird in der Oberfläche entsprechend
-// unverbindlich dargestellt (siehe VocabGameScreen).
-export type VocabKind = 'thing' | 'scene';
-
 // Ein Vokabel-Eintrag: dieselbe Sache, benannt in jeder unterstützten
 // Sprache - plus die Stichwörter, über die ein von der Bilderkennung
 // geliefertes Roh-Label (Apple Vision auf iOS, ML Kit/TensorFlow Lite auf
@@ -55,16 +46,30 @@ export type VocabKind = 'thing' | 'scene';
 // Eintrag zugeordnet wird.
 export interface VocabEntry {
   key: string;
-  kind: VocabKind;
   aliases: string[];
   translations: Record<LanguageCode, VocabTranslation>;
 }
 
-// Ein im aktuellen Foto erkanntes, einem Vokabel-Eintrag zugeordnetes
-// Objekt. Bei kind: 'thing' mit echter Position/Größe im Foto (siehe
-// modules/image-classifier, detectObjects) - normalisiert (0-1), Ursprung
-// oben links, x/y bezeichnen den Mittelpunkt der Begrenzung. Bei
-// kind: 'scene' gibt es bewusst keine Position.
-export type DetectedVocabItem =
-  | { entry: VocabEntry; kind: 'thing'; x: number; y: number; width: number; height: number }
-  | { entry: VocabEntry; kind: 'scene' };
+// Bereich im Foto, in dem eine Vokabel erkannt wurde: die echte Begrenzung
+// eines erkannten Objekts oder das Bildfenster, in dem ein Szenen-Label am
+// stärksten war. Normalisiert (0-1), Ursprung oben links, x/y = Mittelpunkt.
+export interface VocabRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// region: null, wenn die Vokabel nur im Gesamtbild erkennbar war - dann gibt
+// es bewusst keine erfundene Position.
+export interface DetectedVocabItem {
+  entry: VocabEntry;
+  region: VocabRegion | null;
+}
+
+// Endgültiger Platz des Markers auf dem Foto (siehe placeVocabMarkers) -
+// null, wenn die Vokabel stattdessen unter dem Foto angeboten wird.
+export interface PlacedVocabItem {
+  entry: VocabEntry;
+  marker: { x: number; y: number } | null;
+}

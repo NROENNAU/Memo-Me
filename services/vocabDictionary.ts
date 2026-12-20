@@ -2,26 +2,18 @@
 // Vokabel-Lernspiel: keine Übersetzungs-API, keine laufenden Kosten, keine
 // Internetverbindung nötig.
 //
-// Jeder Eintrag ist entweder:
-// - kind: 'thing' - ein klar abgegrenzter Gegenstand, den das echte
-//   Objekterkennungsmodell (siehe modules/image-classifier, detectObjects -
-//   Apples YOLOv3Tiny auf iOS, TensorFlows COCO-SSD-MobileNetV1 auf
-//   Android) mit einer tatsächlichen Begrenzung erkennen kann. Die meisten
-//   thing-Einträge und ihre Aliase entsprechen bewusst genau den 80
-//   COCO-Klassen dieser beiden Modelle (auf Englisch teils leicht
-//   unterschiedlich benannt, z. B. "aeroplane" bei Apple vs. "airplane" bei
-//   TensorFlow - deshalb stehen bei Abweichungen beide Schreibweisen als
-//   Alias).
-// - kind: 'scene' - ein großer Szenenbestandteil ohne harte Kontur (Himmel,
-//   Meer, Wald, ...) oder ein Alltagsbegriff, den kein Objekterkennungsmodell
-//   kennt. Kommt nur über die Gesamtbild-Klassifikation (wie classifyImage)
-//   herein und bekommt bewusst keine Position zugeordnet.
+// Die Aliase decken zwei Quellen ab (siehe modules/image-classifier,
+// detectObjects): die 80 COCO-Klassen der Objekterkennungsmodelle (Apples
+// YOLOv3Tiny auf iOS, TensorFlows COCO-SSD-MobileNetV1 auf Android - auf
+// Englisch teils leicht unterschiedlich benannt, z. B. "aeroplane" vs.
+// "airplane", deshalb stehen bei Abweichungen beide Schreibweisen als Alias)
+// sowie die Labels der Gesamtbild-Klassifikation für Szenenbestandteile wie
+// Himmel, Meer oder Blumen.
 import { VocabEntry } from '../types/vocab';
 
 export const VOCAB_ENTRIES: VocabEntry[] = [
   {
     key: 'person',
-    kind: 'thing',
     aliases: ['person', 'human', 'human face', 'face', 'man', 'woman', 'portrait', 'people'],
     translations: {
       de: { word: 'Person', example: 'Die Person lächelt in die Kamera.' },
@@ -31,7 +23,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'child',
-    kind: 'scene',
     aliases: ['child', 'kid', 'children', 'boy', 'girl', 'toddler'],
     translations: {
       de: { word: 'Kind', example: 'Das Kind spielt im Garten.' },
@@ -41,7 +32,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'baby',
-    kind: 'scene',
     aliases: ['baby', 'infant'],
     translations: {
       de: { word: 'Baby', example: 'Das Baby schläft friedlich.' },
@@ -51,7 +41,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'dog',
-    kind: 'thing',
     aliases: ['dog', 'puppy', 'golden retriever', 'labrador', 'poodle', 'terrier', 'canine'],
     translations: {
       de: { word: 'Hund', example: 'Der Hund rennt über die Wiese.' },
@@ -61,7 +50,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cat',
-    kind: 'thing',
     aliases: ['cat', 'kitten', 'feline'],
     translations: {
       de: { word: 'Katze', example: 'Die Katze schläft auf dem Sofa.' },
@@ -71,7 +59,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bird',
-    kind: 'thing',
     aliases: ['bird', 'sparrow', 'pigeon', 'seagull', 'parrot'],
     translations: {
       de: { word: 'Vogel', example: 'Der Vogel sitzt auf dem Ast.' },
@@ -81,7 +68,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'horse',
-    kind: 'thing',
     aliases: ['horse', 'pony', 'stallion'],
     translations: {
       de: { word: 'Pferd', example: 'Das Pferd steht auf der Weide.' },
@@ -91,7 +77,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fish',
-    kind: 'scene',
     aliases: ['fish', 'goldfish'],
     translations: {
       de: { word: 'Fisch', example: 'Der Fisch schwimmt im klaren Wasser.' },
@@ -101,7 +86,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'flower',
-    kind: 'scene',
     aliases: ['flower', 'rose', 'tulip', 'daisy', 'sunflower', 'blossom', 'petal'],
     translations: {
       de: { word: 'Blume', example: 'Die Blume blüht im Frühling.' },
@@ -111,7 +95,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tree',
-    kind: 'scene',
     aliases: ['tree', 'oak', 'pine', 'palm tree', 'plant', 'vegetation', 'shrub', 'bush'],
     translations: {
       de: { word: 'Baum', example: 'Der Baum spendet angenehmen Schatten.' },
@@ -121,7 +104,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'grass',
-    kind: 'scene',
     aliases: ['grass', 'lawn', 'meadow'],
     translations: {
       de: { word: 'Gras', example: 'Das Gras ist nach dem Regen noch nass.' },
@@ -131,7 +113,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'forest',
-    kind: 'scene',
     aliases: ['forest', 'woods', 'woodland', 'jungle'],
     translations: {
       de: { word: 'Wald', example: 'Wir sind lange durch den Wald gewandert.' },
@@ -141,7 +122,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'mountain',
-    kind: 'scene',
     aliases: ['mountain', 'hill', 'peak', 'mountain range', 'alps'],
     translations: {
       de: { word: 'Berg', example: 'Der Berg ist mit Schnee bedeckt.' },
@@ -151,7 +131,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'beach',
-    kind: 'scene',
     aliases: ['beach', 'shore', 'seaside', 'sand'],
     translations: {
       de: { word: 'Strand', example: 'Wir haben den ganzen Tag am Strand verbracht.' },
@@ -161,7 +140,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sea',
-    kind: 'scene',
     aliases: ['sea', 'ocean', 'wave', 'surf', 'water', 'water body'],
     translations: {
       de: { word: 'Meer', example: 'Das Meer war an diesem Tag ganz ruhig.' },
@@ -171,7 +149,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'lake',
-    kind: 'scene',
     aliases: ['lake', 'pond'],
     translations: {
       de: { word: 'See', example: 'Der See liegt ruhig zwischen den Bergen.' },
@@ -181,7 +158,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'river',
-    kind: 'scene',
     aliases: ['river', 'stream', 'creek'],
     translations: {
       de: { word: 'Fluss', example: 'Der Fluss fließt durch die ganze Stadt.' },
@@ -191,7 +167,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sky',
-    kind: 'scene',
     aliases: ['sky', 'skyline'],
     translations: {
       de: { word: 'Himmel', example: 'Der Himmel war heute wolkenlos blau.' },
@@ -201,7 +176,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cloud',
-    kind: 'scene',
     aliases: ['cloud', 'clouds', 'cloudy'],
     translations: {
       de: { word: 'Wolke', example: 'Eine einzelne Wolke zog über den Himmel.' },
@@ -211,7 +185,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sun',
-    kind: 'scene',
     aliases: ['sun', 'sunset', 'sunrise', 'sunlight'],
     translations: {
       de: { word: 'Sonne', example: 'Die Sonne ging langsam am Horizont unter.' },
@@ -221,7 +194,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'snow',
-    kind: 'scene',
     aliases: ['snow', 'snowy', 'snowfall'],
     translations: {
       de: { word: 'Schnee', example: 'Über Nacht lag frischer Schnee auf den Dächern.' },
@@ -231,7 +203,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'house',
-    kind: 'scene',
     aliases: ['house', 'home', 'cottage', 'cabin'],
     translations: {
       de: { word: 'Haus', example: 'Das Haus hat einen großen Garten.' },
@@ -241,7 +212,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'building',
-    kind: 'scene',
     aliases: ['building', 'skyscraper', 'architecture', 'tower', 'office building'],
     translations: {
       de: { word: 'Gebäude', example: 'Das Gebäude ist über hundert Jahre alt.' },
@@ -251,7 +221,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bridge',
-    kind: 'scene',
     aliases: ['bridge'],
     translations: {
       de: { word: 'Brücke', example: 'Die Brücke führt über den Fluss.' },
@@ -261,7 +230,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'road',
-    kind: 'scene',
     aliases: ['road', 'street', 'highway', 'trail', 'path', 'pathway', 'dirt road', 'hiking trail'],
     translations: {
       de: { word: 'Straße', example: 'Die Straße war an diesem Morgen fast leer.' },
@@ -271,7 +239,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'car',
-    kind: 'thing',
     aliases: ['car', 'vehicle', 'automobile', 'sedan', 'suv'],
     translations: {
       de: { word: 'Auto', example: 'Das Auto steht vor dem Haus geparkt.' },
@@ -281,7 +248,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bicycle',
-    kind: 'thing',
     aliases: ['bicycle', 'bike', 'cycling'],
     translations: {
       de: { word: 'Fahrrad', example: 'Sie fährt jeden Tag mit dem Fahrrad zur Arbeit.' },
@@ -291,7 +257,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'boat',
-    kind: 'thing',
     aliases: ['boat', 'ship', 'sailboat', 'yacht', 'canoe', 'harbor', 'harbour', 'marina', 'dock', 'pier'],
     translations: {
       de: { word: 'Boot', example: 'Das Boot schaukelte sanft auf den Wellen.' },
@@ -301,7 +266,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'airplane',
-    kind: 'thing',
     aliases: ['airplane', 'aeroplane', 'plane', 'aircraft', 'jet'],
     translations: {
       de: { word: 'Flugzeug', example: 'Das Flugzeug startete pünktlich um acht Uhr.' },
@@ -311,7 +275,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'train',
-    kind: 'thing',
     aliases: ['train', 'railway', 'locomotive'],
     translations: {
       de: { word: 'Zug', example: 'Der Zug fährt alle zwanzig Minuten ab.' },
@@ -321,7 +284,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'food',
-    kind: 'scene',
     aliases: ['food', 'meal', 'dish', 'cuisine'],
     translations: {
       de: { word: 'Essen', example: 'Das Essen hat allen sehr gut geschmeckt.' },
@@ -331,7 +293,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cake',
-    kind: 'thing',
     aliases: ['cake', 'birthday cake', 'dessert'],
     translations: {
       de: { word: 'Kuchen', example: 'Zum Geburtstag gab es einen riesigen Kuchen.' },
@@ -341,7 +302,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bread',
-    kind: 'scene',
     aliases: ['bread', 'bun', 'baguette'],
     translations: {
       de: { word: 'Brot', example: 'Das Brot schmeckt noch warm am besten.' },
@@ -351,7 +311,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'coffee',
-    kind: 'scene',
     aliases: ['coffee', 'espresso', 'cappuccino', 'latte'],
     translations: {
       de: { word: 'Kaffee', example: 'Am Morgen trinkt er immer eine Tasse Kaffee.' },
@@ -361,7 +320,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'wine',
-    kind: 'scene',
     aliases: ['wine'],
     translations: {
       de: { word: 'Wein', example: 'Zum Essen gab es ein Glas Wein.' },
@@ -371,7 +329,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fruit',
-    kind: 'scene',
     aliases: ['fruit', 'fruits'],
     translations: {
       de: { word: 'Obst', example: 'Frisches Obst gehört jeden Morgen zum Frühstück.' },
@@ -381,7 +338,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'apple',
-    kind: 'thing',
     aliases: ['apple'],
     translations: {
       de: { word: 'Apfel', example: 'Sie isst jeden Tag einen Apfel.' },
@@ -391,7 +347,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'pizza',
-    kind: 'thing',
     aliases: ['pizza'],
     translations: {
       de: { word: 'Pizza', example: 'Freitags bestellen wir meistens Pizza.' },
@@ -401,7 +356,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'ice_cream',
-    kind: 'scene',
     aliases: ['ice cream', 'gelato'],
     translations: {
       de: { word: 'Eis', example: 'Im Sommer essen wir fast jeden Tag Eis.' },
@@ -411,7 +365,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'table',
-    kind: 'thing',
     aliases: ['table', 'desk', 'dining table', 'diningtable'],
     translations: {
       de: { word: 'Tisch', example: 'Das Essen steht schon auf dem Tisch.' },
@@ -421,7 +374,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'chair',
-    kind: 'thing',
     aliases: ['chair', 'seat', 'armchair'],
     translations: {
       de: { word: 'Stuhl', example: 'Der Stuhl steht direkt am Fenster.' },
@@ -431,7 +383,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bed',
-    kind: 'thing',
     aliases: ['bed', 'mattress'],
     translations: {
       de: { word: 'Bett', example: 'Am Wochenende bleiben wir lange im Bett.' },
@@ -441,7 +392,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'window',
-    kind: 'scene',
     aliases: ['window'],
     translations: {
       de: { word: 'Fenster', example: 'Durch das Fenster sieht man den ganzen Garten.' },
@@ -451,7 +401,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'door',
-    kind: 'scene',
     aliases: ['door', 'gate'],
     translations: {
       de: { word: 'Tür', example: 'Bitte mach die Tür leise zu.' },
@@ -461,7 +410,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'book',
-    kind: 'thing',
     aliases: ['book', 'notebook', 'novel'],
     translations: {
       de: { word: 'Buch', example: 'Sie liest gerade ein spannendes Buch.' },
@@ -471,7 +419,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'phone',
-    kind: 'thing',
     aliases: ['phone', 'mobile phone', 'cell phone', 'smartphone'],
     translations: {
       de: { word: 'Handy', example: 'Sein Handy liegt noch auf dem Tisch.' },
@@ -481,7 +428,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'camera',
-    kind: 'scene',
     aliases: ['camera'],
     translations: {
       de: { word: 'Kamera', example: 'Mit dieser Kamera macht er die besten Fotos.' },
@@ -491,7 +437,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'clock',
-    kind: 'thing',
     aliases: ['clock', 'watch'],
     translations: {
       de: { word: 'Uhr', example: 'Die Uhr an der Wand geht fünf Minuten vor.' },
@@ -501,7 +446,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'glasses',
-    kind: 'scene',
     aliases: ['glasses', 'sunglasses', 'eyewear'],
     translations: {
       de: { word: 'Brille', example: 'Ohne seine Brille kann er kaum lesen.' },
@@ -511,7 +455,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'hat',
-    kind: 'scene',
     aliases: ['hat', 'cap'],
     translations: {
       de: { word: 'Hut', example: 'Sie trägt bei Sonne immer einen Hut.' },
@@ -521,7 +464,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'shoes',
-    kind: 'scene',
     aliases: ['shoe', 'shoes', 'sneaker', 'boots', 'footwear'],
     translations: {
       de: { word: 'Schuhe', example: 'Seine neuen Schuhe sind noch etwas eng.' },
@@ -531,7 +473,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bag',
-    kind: 'thing',
     aliases: ['bag', 'handbag', 'backpack', 'suitcase'],
     translations: {
       de: { word: 'Tasche', example: 'In ihrer Tasche ist immer alles Wichtige dabei.' },
@@ -541,7 +482,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'ball',
-    kind: 'thing',
     aliases: ['ball', 'soccer ball', 'football', 'basketball', 'sports ball'],
     translations: {
       de: { word: 'Ball', example: 'Die Kinder spielen mit einem bunten Ball.' },
@@ -551,7 +491,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'guitar',
-    kind: 'scene',
     aliases: ['guitar'],
     translations: {
       de: { word: 'Gitarre', example: 'Er übt jeden Abend eine Stunde Gitarre.' },
@@ -561,7 +500,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'candle',
-    kind: 'scene',
     aliases: ['candle'],
     translations: {
       de: { word: 'Kerze', example: 'Auf dem Kuchen brannten zehn Kerzen.' },
@@ -571,7 +509,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'flag',
-    kind: 'scene',
     aliases: ['flag'],
     translations: {
       de: { word: 'Flagge', example: 'Die Flagge weht stolz im Wind.' },
@@ -581,7 +518,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'smile',
-    kind: 'scene',
     aliases: ['smile', 'happiness', 'joy'],
     translations: {
       de: { word: 'Lächeln', example: 'Ihr Lächeln steckt alle sofort an.' },
@@ -593,7 +529,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   // --- Zusätzliche COCO-"thing"-Kategorien (echtes Erkennungsmodell) ---
   {
     key: 'motorcycle',
-    kind: 'thing',
     aliases: ['motorcycle', 'motorbike'],
     translations: {
       de: { word: 'Motorrad', example: 'Das Motorrad steht vor der Garage.' },
@@ -603,7 +538,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bus',
-    kind: 'thing',
     aliases: ['bus'],
     translations: {
       de: { word: 'Bus', example: 'Der Bus kommt alle zehn Minuten.' },
@@ -613,7 +547,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'truck',
-    kind: 'thing',
     aliases: ['truck'],
     translations: {
       de: { word: 'Lastwagen', example: 'Der Lastwagen liefert die Ware pünktlich.' },
@@ -623,7 +556,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'traffic_light',
-    kind: 'thing',
     aliases: ['traffic light'],
     translations: {
       de: { word: 'Ampel', example: 'Die Ampel springt gerade auf Grün.' },
@@ -633,7 +565,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fire_hydrant',
-    kind: 'thing',
     aliases: ['fire hydrant'],
     translations: {
       de: { word: 'Hydrant', example: 'Der Hydrant steht direkt am Straßenrand.' },
@@ -643,7 +574,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'stop_sign',
-    kind: 'thing',
     aliases: ['stop sign'],
     translations: {
       de: { word: 'Stoppschild', example: 'An der Kreuzung steht ein Stoppschild.' },
@@ -653,7 +583,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'parking_meter',
-    kind: 'thing',
     aliases: ['parking meter'],
     translations: {
       de: { word: 'Parkuhr', example: 'Sie wirft eine Münze in die Parkuhr.' },
@@ -663,7 +592,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bench',
-    kind: 'thing',
     aliases: ['bench'],
     translations: {
       de: { word: 'Bank', example: 'Sie setzen sich auf die Bank im Park.' },
@@ -673,7 +601,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sheep',
-    kind: 'thing',
     aliases: ['sheep'],
     translations: {
       de: { word: 'Schaf', example: 'Das Schaf grast auf der grünen Weide.' },
@@ -683,7 +610,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cow',
-    kind: 'thing',
     aliases: ['cow'],
     translations: {
       de: { word: 'Kuh', example: 'Die Kuh steht gemütlich auf der Weide.' },
@@ -693,7 +619,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'elephant',
-    kind: 'thing',
     aliases: ['elephant'],
     translations: {
       de: { word: 'Elefant', example: 'Der Elefant badet im Fluss.' },
@@ -703,7 +628,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'teddy_bear',
-    kind: 'thing',
     aliases: ['teddy bear'],
     translations: {
       de: { word: 'Teddybär', example: 'Das Kind schläft mit seinem Teddybären ein.' },
@@ -713,7 +637,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bear',
-    kind: 'thing',
     aliases: ['bear'],
     translations: {
       de: { word: 'Bär', example: 'Der Bär sucht am Flussufer nach Fischen.' },
@@ -723,7 +646,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'zebra',
-    kind: 'thing',
     aliases: ['zebra'],
     translations: {
       de: { word: 'Zebra', example: 'Das Zebra läuft mit der Herde über die Savanne.' },
@@ -733,7 +655,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'giraffe',
-    kind: 'thing',
     aliases: ['giraffe'],
     translations: {
       de: { word: 'Giraffe', example: 'Die Giraffe frisst die Blätter vom hohen Baum.' },
@@ -743,7 +664,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'umbrella',
-    kind: 'thing',
     aliases: ['umbrella'],
     translations: {
       de: { word: 'Regenschirm', example: 'Bei Regen nimmt sie immer ihren Regenschirm mit.' },
@@ -753,7 +673,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tie',
-    kind: 'thing',
     aliases: ['tie', 'necktie'],
     translations: {
       de: { word: 'Krawatte', example: 'Er bindet sich morgens eine blaue Krawatte.' },
@@ -763,7 +682,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'frisbee',
-    kind: 'thing',
     aliases: ['frisbee'],
     translations: {
       de: { word: 'Frisbee', example: 'Die Kinder werfen sich im Park ein Frisbee zu.' },
@@ -773,7 +691,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'skis',
-    kind: 'thing',
     aliases: ['skis', 'ski'],
     translations: {
       de: { word: 'Skier', example: 'Sie schnallt ihre Skier an und fährt los.' },
@@ -783,7 +700,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'snowboard',
-    kind: 'thing',
     aliases: ['snowboard'],
     translations: {
       de: { word: 'Snowboard', example: 'Er fährt gekonnt mit dem Snowboard den Hang hinunter.' },
@@ -793,7 +709,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'kite',
-    kind: 'thing',
     aliases: ['kite'],
     translations: {
       de: { word: 'Drachen', example: 'Der Drachen steigt hoch in den windigen Himmel.' },
@@ -803,7 +718,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'baseball_bat',
-    kind: 'thing',
     aliases: ['baseball bat'],
     translations: {
       de: { word: 'Baseballschläger', example: 'Er schwingt den Baseballschläger kräftig.' },
@@ -813,7 +727,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'baseball_glove',
-    kind: 'thing',
     aliases: ['baseball glove'],
     translations: {
       de: { word: 'Baseballhandschuh', example: 'Mit dem Baseballhandschuh fängt er den Ball sicher.' },
@@ -823,7 +736,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'skateboard',
-    kind: 'thing',
     aliases: ['skateboard'],
     translations: {
       de: { word: 'Skateboard', example: 'Er übt neue Tricks auf seinem Skateboard.' },
@@ -833,7 +745,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'surfboard',
-    kind: 'thing',
     aliases: ['surfboard'],
     translations: {
       de: { word: 'Surfbrett', example: 'Sie trägt ihr Surfbrett hinunter zum Strand.' },
@@ -843,7 +754,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tennis_racket',
-    kind: 'thing',
     aliases: ['tennis racket'],
     translations: {
       de: { word: 'Tennisschläger', example: 'Mit dem Tennisschläger schlägt sie den Ball übers Netz.' },
@@ -853,7 +763,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bottle',
-    kind: 'thing',
     aliases: ['bottle'],
     translations: {
       de: { word: 'Flasche', example: 'Die Flasche steht offen auf dem Tisch.' },
@@ -863,7 +772,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'wine_glass',
-    kind: 'thing',
     aliases: ['wine glass'],
     translations: {
       de: { word: 'Weinglas', example: 'Das Weinglas steht randvoll auf dem Tisch.' },
@@ -873,7 +781,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cup',
-    kind: 'thing',
     aliases: ['cup', 'mug'],
     translations: {
       de: { word: 'Tasse', example: 'Die Tasse ist noch bis zum Rand gefüllt.' },
@@ -883,7 +790,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fork',
-    kind: 'thing',
     aliases: ['fork'],
     translations: {
       de: { word: 'Gabel', example: 'Er nimmt die Gabel und beginnt zu essen.' },
@@ -893,7 +799,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'knife',
-    kind: 'thing',
     aliases: ['knife'],
     translations: {
       de: { word: 'Messer', example: 'Mit dem Messer schneidet sie das Brot.' },
@@ -903,7 +808,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'spoon',
-    kind: 'thing',
     aliases: ['spoon'],
     translations: {
       de: { word: 'Löffel', example: 'Er rührt den Kaffee mit dem Löffel um.' },
@@ -913,7 +817,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bowl',
-    kind: 'thing',
     aliases: ['bowl'],
     translations: {
       de: { word: 'Schüssel', example: 'Die Suppe dampft in der Schüssel.' },
@@ -923,7 +826,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'banana',
-    kind: 'thing',
     aliases: ['banana'],
     translations: {
       de: { word: 'Banane', example: 'Sie schält eine reife Banane.' },
@@ -933,7 +835,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sandwich',
-    kind: 'thing',
     aliases: ['sandwich'],
     translations: {
       de: { word: 'Sandwich', example: 'Er packt sich ein Sandwich für die Mittagspause ein.' },
@@ -943,7 +844,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'orange',
-    kind: 'thing',
     aliases: ['orange'],
     translations: {
       de: { word: 'Orange', example: 'Die Orange schmeckt herrlich saftig.' },
@@ -953,7 +853,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'broccoli',
-    kind: 'thing',
     aliases: ['broccoli'],
     translations: {
       de: { word: 'Brokkoli', example: 'Zum Abendessen gibt es gedünsteten Brokkoli.' },
@@ -963,7 +862,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'carrot',
-    kind: 'thing',
     aliases: ['carrot'],
     translations: {
       de: { word: 'Karotte', example: 'Das Kaninchen knabbert an einer Karotte.' },
@@ -973,7 +871,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'hot_dog',
-    kind: 'thing',
     aliases: ['hot dog'],
     translations: {
       de: { word: 'Hotdog', example: 'Am Imbissstand kauft er sich einen Hotdog.' },
@@ -983,7 +880,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'donut',
-    kind: 'thing',
     aliases: ['donut', 'doughnut'],
     translations: {
       de: { word: 'Donut', example: 'Der Donut ist mit rosa Zuckerguss überzogen.' },
@@ -993,7 +889,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'couch',
-    kind: 'thing',
     aliases: ['couch', 'sofa'],
     translations: {
       de: { word: 'Sofa', example: 'Am Abend entspannt sie sich auf dem Sofa.' },
@@ -1003,7 +898,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'potted_plant',
-    kind: 'thing',
     aliases: ['potted plant', 'pottedplant'],
     translations: {
       de: { word: 'Topfpflanze', example: 'Die Topfpflanze steht am hellen Fenster.' },
@@ -1013,7 +907,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'toilet',
-    kind: 'thing',
     aliases: ['toilet'],
     translations: {
       de: { word: 'Toilette', example: 'Die Toilette befindet sich am Ende des Flurs.' },
@@ -1023,7 +916,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tv',
-    kind: 'thing',
     aliases: ['tv', 'tvmonitor', 'television'],
     translations: {
       de: { word: 'Fernseher', example: 'Der Fernseher hängt an der Wand.' },
@@ -1033,7 +925,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'laptop',
-    kind: 'thing',
     aliases: ['laptop'],
     translations: {
       de: { word: 'Laptop', example: 'Er tippt konzentriert auf seinem Laptop.' },
@@ -1043,7 +934,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'computer_mouse',
-    kind: 'thing',
     aliases: ['mouse', 'computer mouse'],
     translations: {
       de: { word: 'Computermaus', example: 'Die Computermaus liegt neben der Tastatur.' },
@@ -1053,7 +943,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'remote',
-    kind: 'thing',
     aliases: ['remote', 'remote control'],
     translations: {
       de: { word: 'Fernbedienung', example: 'Die Fernbedienung liegt auf dem Sofatisch.' },
@@ -1063,7 +952,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'keyboard',
-    kind: 'thing',
     aliases: ['keyboard'],
     translations: {
       de: { word: 'Tastatur', example: 'Seine Finger fliegen über die Tastatur.' },
@@ -1073,7 +961,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'microwave',
-    kind: 'thing',
     aliases: ['microwave'],
     translations: {
       de: { word: 'Mikrowelle', example: 'Das Essen wird kurz in der Mikrowelle erwärmt.' },
@@ -1083,7 +970,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'oven',
-    kind: 'thing',
     aliases: ['oven'],
     translations: {
       de: { word: 'Backofen', example: 'Der Kuchen backt eine Stunde im Backofen.' },
@@ -1093,7 +979,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'toaster',
-    kind: 'thing',
     aliases: ['toaster'],
     translations: {
       de: { word: 'Toaster', example: 'Der Toast springt frisch aus dem Toaster.' },
@@ -1103,7 +988,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sink',
-    kind: 'thing',
     aliases: ['sink'],
     translations: {
       de: { word: 'Spüle', example: 'Das schmutzige Geschirr stapelt sich in der Spüle.' },
@@ -1113,7 +997,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'refrigerator',
-    kind: 'thing',
     aliases: ['refrigerator', 'fridge'],
     translations: {
       de: { word: 'Kühlschrank', example: 'Die Milch steht im Kühlschrank.' },
@@ -1123,7 +1006,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'vase',
-    kind: 'thing',
     aliases: ['vase'],
     translations: {
       de: { word: 'Vase', example: 'Frische Blumen stehen in der Vase.' },
@@ -1133,7 +1015,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'scissors',
-    kind: 'thing',
     aliases: ['scissors'],
     translations: {
       de: { word: 'Schere', example: 'Mit der Schere schneidet sie das Papier zurecht.' },
@@ -1143,7 +1024,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'hair_drier',
-    kind: 'thing',
     aliases: ['hair drier', 'hair dryer'],
     translations: {
       de: { word: 'Föhn', example: 'Sie trocknet ihre Haare mit dem Föhn.' },
@@ -1153,7 +1033,6 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'toothbrush',
-    kind: 'thing',
     aliases: ['toothbrush'],
     translations: {
       de: { word: 'Zahnbürste', example: 'Die Zahnbürste liegt neben dem Waschbecken.' },

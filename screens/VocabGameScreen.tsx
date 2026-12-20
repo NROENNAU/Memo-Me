@@ -5,7 +5,7 @@
 // gewünschten Anzahl Fotos folgt ein Multiple-Choice-Quiz zu genau den
 // Vokabeln, die tatsächlich angetippt ("gelernt") wurden.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image as RNImage, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image as RNImage, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,12 +15,12 @@ import { ScoreRing } from '../components/ScoreRing';
 import { VocabCard } from '../components/VocabCard';
 import { CandidatePhoto, listCandidatePhotos, resolvePhotoDetails } from '../services/mediaLibraryService';
 import { classifyPhoto, isJunkLabels, isLikelyScreenshot } from '../services/junkPhotoFilter';
-import { detectVocabInPhoto } from '../services/vocabService';
+import { detectVocabInPhoto, placeVocabMarkers } from '../services/vocabService';
 import { VOCAB_ENTRIES } from '../services/vocabDictionary';
 import { shuffle } from '../services/quizService';
 import { upsertPhoto } from '../db/photoRepository';
 import { RootStackParamList } from '../types/navigation';
-import { DetectedVocabItem, languageLabel, LanguageCode, VocabEntry } from '../types/vocab';
+import { languageLabel, LanguageCode, PlacedVocabItem, VocabEntry } from '../types/vocab';
 import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VocabGame'>;
@@ -29,7 +29,7 @@ type Phase = 'loading' | 'photo' | 'quiz' | 'result';
 
 interface PhotoState {
   uri: string;
-  items: DetectedVocabItem[];
+  items: PlacedVocabItem[];
   // Damit die normalisierten (0-1) Positionen der erkannten Objekte exakt
   // auf das sichtbare Foto passen, muss der Anzeige-Container genau das
   // Seitenverhältnis des Originalfotos haben (siehe getPhotoAspectRatio) -
@@ -94,6 +94,7 @@ export function VocabGameScreen({ route, navigation }: Props) {
   const candidateIndexRef = useRef(0);
   const shownCountRef = useRef(0);
   const encounteredRef = useRef<Map<string, VocabEntry>>(new Map());
+  const photoScrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -101,6 +102,14 @@ export function VocabGameScreen({ route, navigation }: Props) {
       isMountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    photoScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [currentPhoto?.uri]);
+
+  function scrollToVocabCard() {
+    requestAnimationFrame(() => photoScrollRef.current?.scrollToEnd({ animated: true }));
+  }
 
   function startQuiz() {
     const encountered = Array.from(encounteredRef.current.values());
@@ -149,13 +158,14 @@ export function VocabGameScreen({ route, navigation }: Props) {
         const labels = await classifyPhoto(fotoId, details.uri);
         if (isJunkLabels(labels)) continue;
 
-        const [items, aspectRatio] = await Promise.all([
+        const [detectedItems, aspectRatio] = await Promise.all([
           detectVocabInPhoto(details.uri),
           getPhotoAspectRatio(details.uri),
         ]);
         // Ein Foto ohne erkannte Vokabel bringt in dieser Runde nichts - statt
         // es leer anzuzeigen, wird einfach das nächste Kandidatenfoto versucht.
-        if (items.length === 0) continue;
+        if (detectedItems.length === 0) continue;
+        const items = placeVocabMarkers(detectedItems, aspectRatio);
 
         shownCountRef.current += 1;
         if (!isMountedRef.current) return;
@@ -215,6 +225,7 @@ export function VocabGameScreen({ route, navigation }: Props) {
     if (item) {
       encounteredRef.current.set(item.entry.key, item.entry);
     }
+    scrollToVocabCard();
   }
 
   function handleSelectQuizAnswer(option: string) {
@@ -254,70 +265,72 @@ export function VocabGameScreen({ route, navigation }: Props) {
   }
 
   const currentQuestion = quizQuestions[quizIndex] ?? null;
+  const isPhotoPhase = phase === 'photo' && currentPhoto !== null && !errorMessage;
+
+  let progressLabel: string | null = null;
+  if (isPhotoPhase) progressLabel = `Foto ${shownCount} von ${photoCount}`;
+  else if (phase === 'quiz' && currentQuestion) progressLabel = `Frage ${quizIndex + 1} von ${quizQuestions.length}`;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <View style={styles.content}>
-        {phase === 'loading' && (
-          <>
-            <ActivityIndicator color={colors.primary} />
-            <Text style={styles.statusText}>Deine Vokabel-Runde wird vorbereitet …</Text>
-          </>
-        )}
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+      <View style={styles.topBar}>
+        <Pressable
+          style={styles.exitButton}
+          onPress={handleExit}
+          accessibilityRole="button"
+          accessibilityLabel="Spiel beenden"
+          hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.md }}
+        >
+          <Ionicons name="close" size={20} color={colors.textPrimary} />
+          <Text style={styles.exitButtonText}>Beenden</Text>
+        </Pressable>
+        {progressLabel && <Text style={styles.progressText}>{progressLabel}</Text>}
+      </View>
 
-        {errorMessage && (
-          <>
-            <Text style={styles.statusText}>{errorMessage}</Text>
-            <Pressable
-              style={styles.secondaryButton}
-              onPress={handleExit}
-              accessibilityRole="button"
-              accessibilityLabel="Zurück zur Fotoquellen-Auswahl"
-            >
-              <Text style={styles.secondaryButtonText}>Zurück</Text>
-            </Pressable>
-          </>
-        )}
-
-        {phase === 'photo' && currentPhoto && !errorMessage && (
-          <View style={styles.photoPhase}>
-            <Text style={styles.progressText}>
-              Foto {shownCount} von {photoCount}
-            </Text>
-
+      {isPhotoPhase && currentPhoto && (
+        <>
+          <ScrollView
+            ref={photoScrollRef}
+            style={styles.photoScroll}
+            contentContainerStyle={styles.photoScrollContent}
+          >
             <View style={[styles.photoArea, { aspectRatio: currentPhoto.aspectRatio }]}>
               <ExpoImage source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="contain" />
               {currentPhoto.items.map((item, index) => {
-                if (item.kind !== 'thing') return null;
+                if (!item.marker) return null;
+                const isSelected = index === selectedItemIndex;
                 return (
                   <Pressable
                     key={item.entry.key}
                     style={[
                       styles.vocabMarker,
-                      {
-                        left: `${item.x * 100}%`,
-                        top: `${item.y * 100}%`,
-                      },
+                      isSelected && styles.vocabMarkerSelected,
+                      { left: `${item.marker.x * 100}%`, top: `${item.marker.y * 100}%` },
                     ]}
                     onPress={() => handleSelectMarker(index)}
                     accessibilityRole="button"
                     accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
                     hitSlop={spacing.sm}
                   >
-                    <Ionicons name="language-outline" size={18} color={colors.textOnPrimary} />
+                    <Ionicons
+                      name="language-outline"
+                      size={18}
+                      color={isSelected ? colors.primary : colors.textOnPrimary}
+                    />
                   </Pressable>
                 );
               })}
             </View>
 
-            {currentPhoto.items.some((item) => item.kind === 'scene') && (
+            {currentPhoto.items.some((item) => !item.marker) && (
               <View style={styles.sceneChipRow}>
                 {currentPhoto.items.map((item, index) => {
-                  if (item.kind !== 'scene') return null;
+                  if (item.marker) return null;
+                  const isSelected = index === selectedItemIndex;
                   return (
                     <Pressable
                       key={item.entry.key}
-                      style={styles.sceneChip}
+                      style={[styles.sceneChip, isSelected && styles.sceneChipSelected]}
                       onPress={() => handleSelectMarker(index)}
                       accessibilityRole="button"
                       accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
@@ -331,7 +344,7 @@ export function VocabGameScreen({ route, navigation }: Props) {
             )}
 
             {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
-              <View style={styles.cardPanel}>
+              <View style={styles.cardPanel} onLayout={scrollToVocabCard}>
                 <Pressable
                   style={styles.cardClose}
                   onPress={() => setSelectedItemIndex(null)}
@@ -348,7 +361,9 @@ export function VocabGameScreen({ route, navigation }: Props) {
                 />
               </View>
             )}
+          </ScrollView>
 
+          <View style={styles.footer}>
             <Pressable
               style={styles.nextButton}
               onPress={() => advanceToNextPhoto()}
@@ -358,68 +373,79 @@ export function VocabGameScreen({ route, navigation }: Props) {
               <Text style={styles.nextButtonText}>Weiter</Text>
             </Pressable>
           </View>
-        )}
+        </>
+      )}
 
-        {phase === 'quiz' && currentQuestion && (
-          <View style={styles.quizPhase}>
-            <Text style={styles.progressText}>
-              Frage {quizIndex + 1} von {quizQuestions.length}
-            </Text>
-            <Text style={styles.quizPrompt}>
-              Wie heißt „{currentQuestion.entry.translations[homeLanguage].word}“ auf{' '}
-              {languageLabel(currentQuestion.targetLanguage)}?
-            </Text>
-            <AnswerOptions
-              options={currentQuestion.options}
-              selectedOption={selectedAnswer}
-              correctOption={currentQuestion.correctOption}
-              isRevealed={selectedAnswer !== null}
-              onSelect={handleSelectQuizAnswer}
-            />
-          </View>
-        )}
+      {!isPhotoPhase && (
+        <View style={styles.content}>
+          {phase === 'loading' && (
+            <>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.statusText}>Deine Vokabel-Runde wird vorbereitet …</Text>
+            </>
+          )}
 
-        {phase === 'result' && (
-          <View style={styles.resultBox}>
-            <Text style={styles.heading}>Runde geschafft!</Text>
-            {quizQuestions.length > 0 ? (
-              <ScoreRing correct={quizScore.correct} total={quizScore.total} />
-            ) : (
-              <Text style={styles.statusText}>
-                Du hast noch keine Vokabel angetippt - probier's beim nächsten Mal!
+          {errorMessage && (
+            <>
+              <Text style={styles.statusText}>{errorMessage}</Text>
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={handleExit}
+                accessibilityRole="button"
+                accessibilityLabel="Zurück zur Fotoquellen-Auswahl"
+              >
+                <Text style={styles.secondaryButtonText}>Zurück</Text>
+              </Pressable>
+            </>
+          )}
+
+          {phase === 'quiz' && currentQuestion && (
+            <View style={styles.quizPhase}>
+              <Text style={styles.quizPrompt}>
+                Wie heißt „{currentQuestion.entry.translations[homeLanguage].word}“ auf{' '}
+                {languageLabel(currentQuestion.targetLanguage)}?
               </Text>
-            )}
-            <Text style={styles.statusText}>{learnedCount} Vokabeln entdeckt</Text>
-            <Pressable
-              style={styles.restartButton}
-              onPress={handleRestart}
-              accessibilityRole="button"
-              accessibilityLabel="Nochmal spielen"
-            >
-              <Text style={styles.restartButtonText}>Nochmal spielen</Text>
-            </Pressable>
-            <Pressable
-              style={styles.secondaryButton}
-              onPress={handleChangeGame}
-              accessibilityRole="button"
-              accessibilityLabel="Anderes Spiel starten"
-            >
-              <Text style={styles.secondaryButtonText}>Anderes Spiel starten</Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
+              <AnswerOptions
+                options={currentQuestion.options}
+                selectedOption={selectedAnswer}
+                correctOption={currentQuestion.correctOption}
+                isRevealed={selectedAnswer !== null}
+                onSelect={handleSelectQuizAnswer}
+              />
+            </View>
+          )}
 
-      <Pressable
-        style={styles.exitButton}
-        onPress={handleExit}
-        accessibilityRole="button"
-        accessibilityLabel="Spiel beenden"
-        hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.md }}
-      >
-        <Ionicons name="close" size={20} color={colors.textPrimary} />
-        <Text style={styles.exitButtonText}>Beenden</Text>
-      </Pressable>
+          {phase === 'result' && (
+            <View style={styles.resultBox}>
+              <Text style={styles.heading}>Runde geschafft!</Text>
+              {quizQuestions.length > 0 ? (
+                <ScoreRing correct={quizScore.correct} total={quizScore.total} />
+              ) : (
+                <Text style={styles.statusText}>
+                  Du hast noch keine Vokabel angetippt - probier's beim nächsten Mal!
+                </Text>
+              )}
+              <Text style={styles.statusText}>{learnedCount} Vokabeln entdeckt</Text>
+              <Pressable
+                style={styles.restartButton}
+                onPress={handleRestart}
+                accessibilityRole="button"
+                accessibilityLabel="Nochmal spielen"
+              >
+                <Text style={styles.restartButtonText}>Nochmal spielen</Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryButton}
+                onPress={handleChangeGame}
+                accessibilityRole="button"
+                accessibilityLabel="Anderes Spiel starten"
+              >
+                <Text style={styles.secondaryButtonText}>Anderes Spiel starten</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -446,10 +472,26 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     textAlign: 'center',
   },
-  photoPhase: {
-    width: '100%',
-    gap: spacing.md,
+  topBar: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  photoScroll: {
+    flex: 1,
+  },
+  photoScrollContent: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+  },
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
   },
   progressText: {
     ...typography.caption,
@@ -484,6 +526,10 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 4,
   },
+  vocabMarkerSelected: {
+    backgroundColor: colors.surface,
+    borderColor: colors.primary,
+  },
   sceneChipRow: {
     width: '100%',
     flexDirection: 'row',
@@ -500,6 +546,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  sceneChipSelected: {
+    borderColor: colors.primary,
+    borderWidth: 2,
   },
   sceneChipText: {
     ...typography.caption,
@@ -580,11 +630,6 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   exitButton: {
-    position: 'absolute',
-    top: spacing.xl,
-    left: spacing.lg,
-    zIndex: 20,
-    elevation: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
@@ -594,10 +639,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
   },
   exitButtonText: {
     ...typography.button,

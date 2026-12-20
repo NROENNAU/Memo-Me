@@ -5,9 +5,10 @@ export interface ImageLabel {
   confidence: number;
 }
 
-// Ein einzelner, im Foto lokalisierter Gegenstand: Label + Konfidenz wie bei
-// ImageLabel, zusätzlich seine Position und Größe im Foto - normalisiert
-// (0-1), Ursprung oben links (x/y = Mittelpunkt der Begrenzung).
+// Ein Treffer aus detectObjects: Label + Konfidenz wie bei ImageLabel,
+// zusätzlich der Bereich im Foto - normalisiert (0-1), Ursprung oben links
+// (x/y = Mittelpunkt). width/height = 0 bedeutet: Label ist nur im
+// Gesamtbild erkennbar, eine Position wurde nicht gefunden.
 export interface ImageObjectLabel extends ImageLabel {
   x: number;
   y: number;

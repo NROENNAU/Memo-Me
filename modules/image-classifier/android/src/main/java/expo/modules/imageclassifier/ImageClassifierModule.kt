@@ -6,7 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.label.ImageLabel
+import com.google.mlkit.vision.label.ImageLabeler
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import expo.modules.kotlin.exception.Exceptions
@@ -232,6 +235,132 @@ private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any
   }
 }
 
+// MARK: - "scene": Gesamtbild-Klassifikation + Lokalisierung
+
+// Szenen-Labels werden über überlappende Fenster lokalisiert: 4x4 Ausschnitte
+// mit je 40 % Kantenlänge und 20 % Schrittweite decken das Foto vollständig ab.
+private const val SCENE_WINDOW_GRID_SIZE = 4
+private const val SCENE_WINDOW_SIZE = 0.4f
+private const val SCENE_WINDOW_STRIDE = 0.2f
+// Nur Labels, die die JS-Seite überhaupt verwenden würde, lohnen die
+// Lokalisierung (gleiche Schwelle wie MIN_CONFIDENCE in vocabService).
+private const val MIN_SCENE_LABEL_CONFIDENCE = 0.3f
+// Erreicht kein Fenster diese Konfidenz, ist das Label nur im Gesamtbild
+// erkennbar - dann lieber keine Position als eine geratene.
+private const val MIN_LOCALIZED_WINDOW_CONFIDENCE = 0.35f
+// Nachbarfenster fließen in die Position ein, wenn sie fast so stark sind wie
+// das beste Fenster - das verfeinert das grobe Fensterraster.
+private const val SCENE_NEIGHBOR_WEIGHT_RATIO = 0.7f
+// ML Kits Standardschwelle (0.5) würde in kleinen Ausschnitten zu viele
+// Labels verschlucken, deren Stärke für die Lokalisierung gebraucht wird.
+private const val SCENE_WINDOW_LABEL_THRESHOLD = 0.1f
+
+private class SceneWindow(val centerX: Float, val centerY: Float, val scores: Map<String, Float>)
+
+private fun labelBlocking(labeler: ImageLabeler, bitmap: Bitmap): List<ImageLabel> =
+  Tasks.await(labeler.process(InputImage.fromBitmap(bitmap, 0)))
+
+private fun classifySceneWindows(labeler: ImageLabeler, bitmap: Bitmap): List<SceneWindow> {
+  val windows = mutableListOf<SceneWindow>()
+  for (row in 0 until SCENE_WINDOW_GRID_SIZE) {
+    for (col in 0 until SCENE_WINDOW_GRID_SIZE) {
+      val originX = col * SCENE_WINDOW_STRIDE
+      val originY = row * SCENE_WINDOW_STRIDE
+      val left = (originX * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+      val top = (originY * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+      val width = (SCENE_WINDOW_SIZE * bitmap.width).toInt().coerceIn(1, bitmap.width - left)
+      val height = (SCENE_WINDOW_SIZE * bitmap.height).toInt().coerceIn(1, bitmap.height - top)
+
+      val scores = try {
+        val crop = Bitmap.createBitmap(bitmap, left, top, width, height)
+        val labels = labelBlocking(labeler, crop)
+        if (crop !== bitmap) crop.recycle()
+        labels.associate { it.text to it.confidence }
+      } catch (error: Exception) {
+        emptyMap()
+      }
+
+      windows.add(
+        SceneWindow(originX + SCENE_WINDOW_SIZE / 2f, originY + SCENE_WINDOW_SIZE / 2f, scores)
+      )
+    }
+  }
+  return windows
+}
+
+// Fragt nicht "was ist in diesem Ausschnitt?" (das lieferte früher z. B.
+// "Baum" auf Gesichtern), sondern nur "wo im Foto ist das Label, das das
+// Gesamtbild schon sicher enthält, am stärksten?".
+private fun localize(identifier: String, windows: List<SceneWindow>): Pair<Float, Float>? {
+  val scores = windows.map { it.scores[identifier] ?: 0f }
+  val bestIndex = scores.indices.maxByOrNull { scores[it] } ?: return null
+  val bestScore = scores[bestIndex]
+  if (bestScore < MIN_LOCALIZED_WINDOW_CONFIDENCE) return null
+
+  val bestRow = bestIndex / SCENE_WINDOW_GRID_SIZE
+  val bestCol = bestIndex % SCENE_WINDOW_GRID_SIZE
+  var weightSum = 0f
+  var weightedX = 0f
+  var weightedY = 0f
+
+  scores.forEachIndexed { index, score ->
+    val row = index / SCENE_WINDOW_GRID_SIZE
+    val col = index % SCENE_WINDOW_GRID_SIZE
+    // Nur direkte Nachbarn: zwei getrennte Bereiche (z. B. Palmen links und
+    // rechts) sollen nicht zu einem Punkt in der Mitte dazwischen gemittelt
+    // werden.
+    if (Math.abs(row - bestRow) > 1 || Math.abs(col - bestCol) > 1) return@forEachIndexed
+    if (score < bestScore * SCENE_NEIGHBOR_WEIGHT_RATIO) return@forEachIndexed
+    weightedX += windows[index].centerX * score
+    weightedY += windows[index].centerY * score
+    weightSum += score
+  }
+
+  return Pair(weightedX / weightSum, weightedY / weightSum)
+}
+
+// Szenenbestandteile ohne harte Kontur (Himmel, Meer, Blumen, Wald, ...)
+// kennt das Objekterkennungsmodell nicht. Sie kommen aus der
+// Gesamtbild-Klassifikation und werden, wo eindeutig möglich, über die
+// Fenster lokalisiert. width/height = 0 bedeutet: keine Position gefunden.
+private fun detectSceneLabels(bitmap: Bitmap): List<Map<String, Any>> {
+  val topLabels = labelBlocking(ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS), bitmap)
+    .sortedByDescending { it.confidence }
+    .take(MAX_SCENE_LABEL_CANDIDATES)
+
+  val windows = if (topLabels.any { it.confidence >= MIN_SCENE_LABEL_CONFIDENCE }) {
+    val windowLabeler = ImageLabeling.getClient(
+      ImageLabelerOptions.Builder().setConfidenceThreshold(SCENE_WINDOW_LABEL_THRESHOLD).build()
+    )
+    classifySceneWindows(windowLabeler, bitmap)
+  } else {
+    emptyList()
+  }
+
+  return topLabels.map { label ->
+    val point = if (label.confidence >= MIN_SCENE_LABEL_CONFIDENCE) localize(label.text, windows) else null
+    if (point != null) {
+      mapOf(
+        "identifier" to label.text,
+        "confidence" to label.confidence,
+        "x" to point.first,
+        "y" to point.second,
+        "width" to SCENE_WINDOW_SIZE,
+        "height" to SCENE_WINDOW_SIZE
+      )
+    } else {
+      mapOf(
+        "identifier" to label.text,
+        "confidence" to label.confidence,
+        "x" to 0.5f,
+        "y" to 0.5f,
+        "width" to 0f,
+        "height" to 0f
+      )
+    }
+  }
+}
+
 class ImageClassifierModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ImageClassifier")
@@ -268,13 +397,12 @@ class ImageClassifierModule : Module() {
     //    Rucksack, Flasche, ...) über ein echtes, mitgeliefertes
     //    Objekterkennungsmodell (TensorFlows COCO-SSD-MobileNetV1).
     //    Liefert eine echte, zum Objekt passende Begrenzung.
-    // 2) "scene" - große Szenenbestandteile ohne harte Kontur (Himmel,
-    //    Wasser, Berge, Wald, ...), für die es bewusst keine erfundene
-    //    Position gibt - stattdessen mehrere Top-Labels der normalen
-    //    Gesamtbild-Klassifikation (wie classifyImage).
-    // Die Unterscheidung "thing" vs. "scene" trifft erst das Vokabular auf
-    // der JS-Seite (jeder Eintrag trägt dort selbst sein `kind`) - hier
-    // werden einfach beide Quellen zusammen zurückgegeben.
+    // 2) "scene" - Szenenbestandteile ohne harte Kontur (Himmel, Wasser,
+    //    Blumen, Wald, ...) aus der Gesamtbild-Klassifikation, wo möglich
+    //    über Bildfenster lokalisiert (siehe detectSceneLabels).
+    // Objekttreffer stehen zuerst, danach die Szenen-Labels. Läuft auf
+    // Expos Hintergrund-Thread, daher ist das blockierende Tasks.await hier
+    // zulässig.
     AsyncFunction("detectObjects") { localUri: String, promise: Promise ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
@@ -291,26 +419,15 @@ class ImageClassifierModule : Module() {
         emptyList()
       }
 
-      val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
-      labeler.process(InputImage.fromBitmap(bitmap, 0))
-        .addOnSuccessListener { labels ->
-          val sceneResults = labels.take(MAX_SCENE_LABEL_CANDIDATES).map { label ->
-            mapOf(
-              "identifier" to label.text,
-              "confidence" to label.confidence,
-              "x" to 0.5f,
-              "y" to 0.5f,
-              "width" to 0f,
-              "height" to 0f
-            )
-          }
-          promise.resolve(thingResults + sceneResults)
-        }
-        .addOnFailureListener {
-          // Szenen-Labels sind nur eine Ergänzung - wenn sie fehlschlagen,
-          // trotzdem die echten Objekttreffer zurückgeben.
-          promise.resolve(thingResults)
-        }
+      // Szenen-Labels sind nur eine Ergänzung - wenn sie fehlschlagen,
+      // trotzdem die echten Objekttreffer zurückgeben.
+      val sceneResults = try {
+        detectSceneLabels(bitmap)
+      } catch (error: Exception) {
+        emptyList()
+      }
+
+      promise.resolve(thingResults + sceneResults)
     }
   }
 }
