@@ -1,0 +1,533 @@
+// Vokabel-Lernspiel: zeigt nacheinander Fotos aus der gewählten Quelle, auf
+// denen die on-device Bildklassifikation (siehe vocabService) Alltagsdinge
+// erkannt hat - für jedes gibt es einen antippbaren Marker, der Wort +
+// Übersetzung(en) + Beispielsätze zeigt (siehe VocabCard). Nach der
+// gewünschten Anzahl Fotos folgt ein Multiple-Choice-Quiz zu genau den
+// Vokabeln, die tatsächlich angetippt ("gelernt") wurden.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { AnswerOptions } from '../components/AnswerOptions';
+import { ScoreRing } from '../components/ScoreRing';
+import { VocabCard } from '../components/VocabCard';
+import { CandidatePhoto, listCandidatePhotos, resolvePhotoDetails } from '../services/mediaLibraryService';
+import { classifyPhoto, isJunkLabels, isLikelyScreenshot } from '../services/junkPhotoFilter';
+import { matchVocabItemsFromLabels } from '../services/vocabService';
+import { VOCAB_ENTRIES } from '../services/vocabDictionary';
+import { shuffle } from '../services/quizService';
+import { upsertPhoto } from '../db/photoRepository';
+import { RootStackParamList } from '../types/navigation';
+import { DetectedVocabItem, languageLabel, LanguageCode, VocabEntry } from '../types/vocab';
+import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'VocabGame'>;
+
+type Phase = 'loading' | 'photo' | 'quiz' | 'result';
+
+interface PhotoState {
+  uri: string;
+  items: DetectedVocabItem[];
+}
+
+interface QuizQuestion {
+  entry: VocabEntry;
+  targetLanguage: LanguageCode;
+  options: string[];
+  correctOption: string;
+}
+
+// Mehr Kandidaten als gewünschte Foto-Anzahl holen, da unterwegs
+// Screenshots/Belege übersprungen werden (siehe isJunkLabels).
+const CANDIDATE_OVERSAMPLE_FACTOR = 3;
+// Begrenzung, damit das Abschluss-Quiz auch bei vielen angetippten Vokabeln
+// und mehreren Ziel-Sprachen kurzweilig bleibt statt endlos zu werden.
+const MAX_QUIZ_QUESTIONS = 12;
+const ANSWER_REVEAL_DELAY_MS = 1100;
+
+export function VocabGameScreen({ route, navigation }: Props) {
+  const { source, homeLanguage, targetLanguages, photoCount } = route.params;
+
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [currentPhoto, setCurrentPhoto] = useState<PhotoState | null>(null);
+  const [shownCount, setShownCount] = useState(0);
+  const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
+  const [gameKey, setGameKey] = useState(0);
+
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
+  const [quizScore, setQuizScore] = useState({ correct: 0, total: 0 });
+  const [learnedCount, setLearnedCount] = useState(0);
+
+  const isMountedRef = useRef(true);
+  const candidatesRef = useRef<CandidatePhoto[]>([]);
+  const candidateIndexRef = useRef(0);
+  const shownCountRef = useRef(0);
+  const encounteredRef = useRef<Map<string, VocabEntry>>(new Map());
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  function startQuiz() {
+    const encountered = Array.from(encounteredRef.current.values());
+    setLearnedCount(encountered.length);
+
+    if (encountered.length === 0) {
+      setQuizQuestions([]);
+      setPhase('result');
+      return;
+    }
+
+    const pairs: { entry: VocabEntry; targetLanguage: LanguageCode }[] = [];
+    for (const entry of encountered) {
+      for (const language of targetLanguages) {
+        pairs.push({ entry, targetLanguage: language });
+      }
+    }
+
+    const questions: QuizQuestion[] = shuffle(pairs)
+      .slice(0, MAX_QUIZ_QUESTIONS)
+      .map(({ entry, targetLanguage }) => {
+        const correctOption = entry.translations[targetLanguage].word;
+        const distractorPool = VOCAB_ENTRIES.filter((candidate) => candidate.key !== entry.key).map(
+          (candidate) => candidate.translations[targetLanguage].word
+        );
+        const options = shuffle([correctOption, ...shuffle(distractorPool).slice(0, 3)]);
+        return { entry, targetLanguage, options, correctOption };
+      });
+
+    setQuizQuestions(questions);
+    setQuizIndex(0);
+    setSelectedAnswer(null);
+    setQuizScore({ correct: 0, total: 0 });
+    setPhase('quiz');
+  }
+
+  const advanceToNextPhoto = useCallback(async () => {
+    while (shownCountRef.current < photoCount && candidateIndexRef.current < candidatesRef.current.length) {
+      const candidate = candidatesRef.current[candidateIndexRef.current];
+      candidateIndexRef.current += 1;
+      if (isLikelyScreenshot(candidate)) continue;
+
+      try {
+        const details = await resolvePhotoDetails(candidate);
+        const fotoId = await upsertPhoto(details);
+        const labels = await classifyPhoto(fotoId, details.uri);
+        if (isJunkLabels(labels)) continue;
+
+        const items = matchVocabItemsFromLabels(labels);
+        shownCountRef.current += 1;
+        if (!isMountedRef.current) return;
+        setShownCount(shownCountRef.current);
+        setCurrentPhoto({ uri: details.uri, items });
+        setSelectedItemIndex(null);
+        setPhase('photo');
+        return;
+      } catch (error) {
+        console.error('Foto für Vokabel-Runde konnte nicht verarbeitet werden, überspringe:', error);
+      }
+    }
+
+    if (!isMountedRef.current) return;
+    if (shownCountRef.current === 0) {
+      setErrorMessage('In dieser Fotoquelle konnte kein nutzbares Foto gefunden werden.');
+      return;
+    }
+    startQuiz();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoCount]);
+
+  useEffect(() => {
+    let isCancelled = false;
+    setPhase('loading');
+    setErrorMessage(null);
+    setCurrentPhoto(null);
+    setShownCount(0);
+    setLearnedCount(0);
+    shownCountRef.current = 0;
+    candidateIndexRef.current = 0;
+    encounteredRef.current = new Map();
+
+    listCandidatePhotos(source, photoCount * CANDIDATE_OVERSAMPLE_FACTOR)
+      .then((candidates) => {
+        if (isCancelled) return;
+        candidatesRef.current = candidates;
+        if (candidates.length === 0) {
+          setErrorMessage('In dieser Fotoquelle wurden keine Fotos gefunden.');
+          return;
+        }
+        advanceToNextPhoto();
+      })
+      .catch((error) => {
+        console.error('Vokabel-Runde konnte nicht geladen werden:', error);
+        if (!isCancelled) setErrorMessage('Deine Fotos konnten nicht geladen werden.');
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [source, photoCount, gameKey, advanceToNextPhoto]);
+
+  function handleSelectMarker(index: number) {
+    setSelectedItemIndex(index);
+    const item = currentPhoto?.items[index];
+    if (item) {
+      encounteredRef.current.set(item.entry.key, item.entry);
+    }
+  }
+
+  function handleSelectQuizAnswer(option: string) {
+    if (selectedAnswer !== null) return;
+    const question = quizQuestions[quizIndex];
+    const isCorrect = option === question.correctOption;
+    setSelectedAnswer(option);
+    setQuizScore((previous) => ({
+      correct: previous.correct + (isCorrect ? 1 : 0),
+      total: previous.total + 1,
+    }));
+
+    setTimeout(() => {
+      if (!isMountedRef.current) return;
+      setQuizIndex((previousIndex) => {
+        const nextIndex = previousIndex + 1;
+        if (nextIndex < quizQuestions.length) {
+          setSelectedAnswer(null);
+          return nextIndex;
+        }
+        setPhase('result');
+        return previousIndex;
+      });
+    }, ANSWER_REVEAL_DELAY_MS);
+  }
+
+  function handleRestart() {
+    setGameKey((key) => key + 1);
+  }
+
+  function handleExit() {
+    navigation.replace('PhotoSource');
+  }
+
+  function handleChangeGame() {
+    navigation.replace('GameSelection', { source });
+  }
+
+  const currentQuestion = quizQuestions[quizIndex] ?? null;
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <View style={styles.content}>
+        {phase === 'loading' && (
+          <>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.statusText}>Deine Vokabel-Runde wird vorbereitet …</Text>
+          </>
+        )}
+
+        {errorMessage && (
+          <>
+            <Text style={styles.statusText}>{errorMessage}</Text>
+            <Pressable
+              style={styles.secondaryButton}
+              onPress={handleExit}
+              accessibilityRole="button"
+              accessibilityLabel="Zurück zur Fotoquellen-Auswahl"
+            >
+              <Text style={styles.secondaryButtonText}>Zurück</Text>
+            </Pressable>
+          </>
+        )}
+
+        {phase === 'photo' && currentPhoto && !errorMessage && (
+          <View style={styles.photoPhase}>
+            <Text style={styles.progressText}>
+              Foto {shownCount} von {photoCount}
+            </Text>
+
+            <View style={styles.photoArea}>
+              <Image source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="cover" />
+              {currentPhoto.items.map((item, index) => (
+                <Pressable
+                  key={item.entry.key}
+                  style={[styles.marker, { left: `${item.x * 100}%`, top: `${item.y * 100}%` }]}
+                  onPress={() => handleSelectMarker(index)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
+                  hitSlop={spacing.xs}
+                >
+                  <Ionicons name="help-circle" size={26} color={colors.textOnPrimary} />
+                </Pressable>
+              ))}
+            </View>
+
+            {currentPhoto.items.length === 0 && (
+              <Text style={styles.hintText}>Auf diesem Foto wurde nichts Bekanntes erkannt.</Text>
+            )}
+
+            {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
+              <View style={styles.cardPanel}>
+                <Pressable
+                  style={styles.cardClose}
+                  onPress={() => setSelectedItemIndex(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Schließen"
+                  hitSlop={spacing.sm}
+                >
+                  <Ionicons name="close" size={18} color={colors.textSecondary} />
+                </Pressable>
+                <VocabCard
+                  entry={currentPhoto.items[selectedItemIndex].entry}
+                  homeLanguage={homeLanguage}
+                  targetLanguages={targetLanguages}
+                />
+              </View>
+            )}
+
+            <Pressable
+              style={styles.nextButton}
+              onPress={() => advanceToNextPhoto()}
+              accessibilityRole="button"
+              accessibilityLabel="Nächstes Foto"
+            >
+              <Text style={styles.nextButtonText}>Weiter</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {phase === 'quiz' && currentQuestion && (
+          <View style={styles.quizPhase}>
+            <Text style={styles.progressText}>
+              Frage {quizIndex + 1} von {quizQuestions.length}
+            </Text>
+            <Text style={styles.quizPrompt}>
+              Wie heißt „{currentQuestion.entry.translations[homeLanguage].word}“ auf{' '}
+              {languageLabel(currentQuestion.targetLanguage)}?
+            </Text>
+            <AnswerOptions
+              options={currentQuestion.options}
+              selectedOption={selectedAnswer}
+              correctOption={currentQuestion.correctOption}
+              isRevealed={selectedAnswer !== null}
+              onSelect={handleSelectQuizAnswer}
+            />
+          </View>
+        )}
+
+        {phase === 'result' && (
+          <View style={styles.resultBox}>
+            <Text style={styles.heading}>Runde geschafft!</Text>
+            {quizQuestions.length > 0 ? (
+              <ScoreRing correct={quizScore.correct} total={quizScore.total} />
+            ) : (
+              <Text style={styles.statusText}>
+                Du hast noch keine Vokabel angetippt - probier's beim nächsten Mal!
+              </Text>
+            )}
+            <Text style={styles.statusText}>{learnedCount} Vokabeln entdeckt</Text>
+            <Pressable
+              style={styles.restartButton}
+              onPress={handleRestart}
+              accessibilityRole="button"
+              accessibilityLabel="Nochmal spielen"
+            >
+              <Text style={styles.restartButtonText}>Nochmal spielen</Text>
+            </Pressable>
+            <Pressable
+              style={styles.secondaryButton}
+              onPress={handleChangeGame}
+              accessibilityRole="button"
+              accessibilityLabel="Anderes Spiel starten"
+            >
+              <Text style={styles.secondaryButtonText}>Anderes Spiel starten</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      <Pressable
+        style={styles.exitButton}
+        onPress={handleExit}
+        accessibilityRole="button"
+        accessibilityLabel="Spiel beenden"
+        hitSlop={{ top: spacing.md, bottom: spacing.md, left: spacing.md, right: spacing.md }}
+      >
+        <Ionicons name="close" size={20} color={colors.textPrimary} />
+        <Text style={styles.exitButtonText}>Beenden</Text>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.surface,
+  },
+  content: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.lg,
+    gap: spacing.lg,
+  },
+  statusText: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  heading: {
+    ...typography.heading,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  photoPhase: {
+    width: '100%',
+    gap: spacing.md,
+    alignItems: 'center',
+  },
+  progressText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  photoArea: {
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.background,
+  },
+  photo: {
+    width: '100%',
+    height: '100%',
+  },
+  marker: {
+    position: 'absolute',
+    width: 36,
+    height: 36,
+    marginLeft: -18,
+    marginTop: -18,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    borderWidth: 2,
+    borderColor: colors.surface,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  hintText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  cardPanel: {
+    width: '100%',
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: spacing.lg,
+    paddingTop: spacing.xl,
+  },
+  cardClose: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nextButton: {
+    width: '100%',
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+  },
+  nextButtonText: {
+    ...typography.button,
+    color: colors.textOnPrimary,
+  },
+  quizPhase: {
+    width: '100%',
+    gap: spacing.lg,
+    alignItems: 'center',
+  },
+  quizPrompt: {
+    ...typography.heading,
+    fontSize: 20,
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  resultBox: {
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  restartButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    minWidth: 200,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    paddingHorizontal: spacing.xl,
+  },
+  restartButtonText: {
+    ...typography.button,
+    color: colors.textOnPrimary,
+  },
+  secondaryButton: {
+    minHeight: MIN_TOUCH_TARGET,
+    minWidth: 200,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+  },
+  secondaryButtonText: {
+    ...typography.button,
+    color: colors.textPrimary,
+  },
+  exitButton: {
+    position: 'absolute',
+    top: spacing.xl,
+    left: spacing.lg,
+    zIndex: 20,
+    elevation: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.lg,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  exitButtonText: {
+    ...typography.button,
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
+});

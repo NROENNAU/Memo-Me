@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS Profil (
   spitzname TEXT,
   avatar_uri TEXT,
   timer_dauer INTEGER,        -- Sekunden pro Quizfrage, 0 = kein Timer
-  puzzle_groesse INTEGER      -- Raster-Größe fürs Foto-Puzzle (z. B. 2 = 2x2, 3 = 3x3)
+  puzzle_groesse INTEGER,     -- Raster-Größe fürs Foto-Puzzle (z. B. 2 = 2x2, 3 = 3x3)
+  haupt_sprache TEXT,         -- Sprachcode der Hauptsprache fürs Vokabel-Lernspiel (z. B. 'de')
+  ziel_sprachen TEXT          -- Ziel-Lernsprachen fürs Vokabel-Lernspiel, als JSON-Array-String (z. B. '["en","ru"]')
 );
 `;
 

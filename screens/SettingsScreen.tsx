@@ -7,8 +7,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { DEFAULT_PUZZLE_GRID_SIZE, getProfile, saveProfile } from '../db/profileRepository';
+import {
+  DEFAULT_HOME_LANGUAGE,
+  DEFAULT_PUZZLE_GRID_SIZE,
+  DEFAULT_TARGET_LANGUAGES,
+  getProfile,
+  saveProfile,
+} from '../db/profileRepository';
 import { RootStackParamList } from '../types/navigation';
+import { LANGUAGE_OPTIONS, LanguageCode } from '../types/vocab';
 import { colors, spacing, radius, typography, MIN_TOUCH_TARGET } from '../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
@@ -29,6 +36,8 @@ export function SettingsScreen({ navigation }: Props) {
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [puzzleGridSize, setPuzzleGridSize] = useState(DEFAULT_PUZZLE_GRID_SIZE);
+  const [homeLanguage, setHomeLanguage] = useState<LanguageCode>(DEFAULT_HOME_LANGUAGE);
+  const [targetLanguages, setTargetLanguages] = useState<LanguageCode[]>(DEFAULT_TARGET_LANGUAGES);
 
   useEffect(() => {
     let isActive = true;
@@ -38,12 +47,34 @@ export function SettingsScreen({ navigation }: Props) {
       setAvatarUri(profile.avatarUri);
       setTimerSeconds(profile.timerSeconds);
       setPuzzleGridSize(profile.puzzleGridSize);
+      setHomeLanguage(profile.homeLanguage);
+      setTargetLanguages(profile.targetLanguages);
       setIsLoading(false);
     });
     return () => {
       isActive = false;
     };
   }, []);
+
+  // Hauptsprache und Ziel-Sprachen dürfen sich nie überschneiden - wird die
+  // Hauptsprache auf eine aktuell als Ziel gewählte Sprache geändert, fliegt
+  // sie automatisch aus den Zielen (sonst müsste man z. B. "Deutsch lernen,
+  // wenn die Hauptsprache Deutsch ist").
+  function handleSelectHomeLanguage(code: LanguageCode) {
+    setHomeLanguage(code);
+    setTargetLanguages((previous) => previous.filter((language) => language !== code));
+  }
+
+  // Mindestens eine Ziel-Sprache muss übrig bleiben - sonst ließe sich das
+  // Vokabel-Lernspiel nicht starten.
+  function handleToggleTargetLanguage(code: LanguageCode) {
+    setTargetLanguages((previous) => {
+      if (previous.includes(code)) {
+        return previous.length > 1 ? previous.filter((language) => language !== code) : previous;
+      }
+      return [...previous, code];
+    });
+  }
 
   function handleAdjustTimer(delta: number) {
     setTimerSeconds((previous) => Math.max(0, Math.min(MAX_TIMER_SECONDS, previous + delta)));
@@ -73,7 +104,14 @@ export function SettingsScreen({ navigation }: Props) {
 
   async function handleSave() {
     try {
-      await saveProfile({ nickname: nickname.trim() || null, avatarUri, timerSeconds, puzzleGridSize });
+      await saveProfile({
+        nickname: nickname.trim() || null,
+        avatarUri,
+        timerSeconds,
+        puzzleGridSize,
+        homeLanguage,
+        targetLanguages,
+      });
       navigation.goBack();
     } catch (error) {
       console.error('Profil konnte nicht gespeichert werden:', error);
@@ -168,6 +206,52 @@ export function SettingsScreen({ navigation }: Props) {
                     accessibilityLabel={option.label}
                   >
                     <Text style={[styles.puzzleOptionText, isActive && styles.puzzleOptionTextActive]}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.label}>Hauptsprache</Text>
+            <View style={styles.languageRow}>
+              {LANGUAGE_OPTIONS.map((option) => {
+                const isActive = homeLanguage === option.code;
+                return (
+                  <Pressable
+                    key={option.code}
+                    style={[styles.languageChip, isActive && styles.languageChipActive]}
+                    onPress={() => handleSelectHomeLanguage(option.code)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={`Hauptsprache ${option.label}`}
+                  >
+                    <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.label}>Ziel-Sprache(n) zum Lernen</Text>
+            <View style={styles.languageRow}>
+              {LANGUAGE_OPTIONS.filter((option) => option.code !== homeLanguage).map((option) => {
+                const isActive = targetLanguages.includes(option.code);
+                return (
+                  <Pressable
+                    key={option.code}
+                    style={[styles.languageChip, isActive && styles.languageChipActive]}
+                    onPress={() => handleToggleTargetLanguage(option.code)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    accessibilityLabel={`Zielsprache ${option.label}`}
+                  >
+                    <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
                       {option.label}
                     </Text>
                   </Pressable>
@@ -310,6 +394,32 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   puzzleOptionTextActive: {
+    color: colors.primaryDark,
+  },
+  languageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  languageChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+  },
+  languageChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  languageChipText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  languageChipTextActive: {
     color: colors.primaryDark,
   },
   saveButton: {

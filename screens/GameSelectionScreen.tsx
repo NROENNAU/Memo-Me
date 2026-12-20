@@ -1,9 +1,10 @@
-// Zwischenschritt nach der Fotoquellen-Auswahl: welches Spiel gespielt wird
-// (aktuell nur Memory, weitere Kacheln kommen später dazu), mit wie vielen
-// Spielern - 1 Spieler löst allein, 2 Spieler spielen abwechselnd
-// gegeneinander, jeweils mit eigenem Namen für die Punkteanzeige im Spiel -
-// und bei Memory zusätzlich die Rastergröße (wie viele Paare), begrenzt auf
-// das, was die gewählte Fotoquelle und der Bildschirm tatsächlich hergeben.
+// Zwischenschritt nach der Fotoquellen-Auswahl: welches Spiel gespielt wird,
+// mit wie vielen Spielern - 1 Spieler löst allein, 2 Spieler spielen
+// abwechselnd gegeneinander, jeweils mit eigenem Namen für die Punkteanzeige
+// im Spiel (gilt nur für Memory) - und je nach Spiel die passende
+// Zusatz-Konfiguration: bei Memory die Rastergröße (begrenzt auf das, was
+// Fotoquelle und Bildschirm hergeben), bei Vokabeln die Sprachen und die
+// Anzahl der Fotos pro Runde.
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -22,6 +23,8 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { GameId, MemoryPlayer } from '../types/games';
 import { RootStackParamList } from '../types/navigation';
+import { getProfile } from '../db/profileRepository';
+import { LANGUAGE_OPTIONS, LanguageCode } from '../types/vocab';
 import {
   BOARD_HORIZONTAL_PADDING,
   CANDIDATE_GRID_SIZES,
@@ -40,9 +43,16 @@ interface GameOption {
 }
 
 // Weitere Spiele werden hier einfach als zusätzlicher Eintrag ergänzt.
-const GAMES: GameOption[] = [{ id: 'memory', title: 'Memory', icon: 'grid-outline' }];
+const GAMES: GameOption[] = [
+  { id: 'memory', title: 'Memory', icon: 'grid-outline' },
+  { id: 'vocab', title: 'Vokabeln', icon: 'language-outline' },
+];
 
 type PlayerCount = 1 | 2;
+// Wie viele Fotos eine Vokabel-Runde zeigt - 10 ist für "mal eben
+// zwischendurch" eine gute Standardlänge, lässt sich aber frei anpassen.
+const PHOTO_COUNT_OPTIONS = [5, 10, 15, 20];
+const DEFAULT_VOCAB_PHOTO_COUNT = 10;
 
 export function GameSelectionScreen({ route, navigation }: Props) {
   const { source } = route.params;
@@ -90,21 +100,72 @@ export function GameSelectionScreen({ route, navigation }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectableGridSizes.join(',')]);
 
-  function handleStart() {
-    if (selectedGame === 'memory' && gridSize === null) return;
+  // Sprach-Einstellungen fürs Vokabel-Lernspiel: Vorschlag kommt aus dem
+  // Profil (siehe Einstellungen), ist hier aber nur für diese Runde änderbar.
+  const [isProfileLoading, setIsProfileLoading] = useState(true);
+  const [vocabHomeLanguage, setVocabHomeLanguage] = useState<LanguageCode>('de');
+  const [vocabTargetLanguages, setVocabTargetLanguages] = useState<LanguageCode[]>(['en']);
+  const [vocabPhotoCount, setVocabPhotoCount] = useState(DEFAULT_VOCAB_PHOTO_COUNT);
 
-    const players: MemoryPlayer[] = [{ name: player1Name.trim() || 'Spieler 1' }];
-    if (playerCount === 2) {
-      players.push({ name: player2Name.trim() || 'Spieler 2' });
+  useEffect(() => {
+    let isActive = true;
+    getProfile().then((profile) => {
+      if (!isActive) return;
+      setVocabHomeLanguage(profile.homeLanguage);
+      setVocabTargetLanguages(profile.targetLanguages);
+      setIsProfileLoading(false);
+    });
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  // Hauptsprache und Ziel-Sprachen dürfen sich nie überschneiden (siehe auch
+  // SettingsScreen) - sonst müsste man z. B. "Deutsch lernen", während
+  // Deutsch gleichzeitig die Hauptsprache ist.
+  function handleSelectVocabHomeLanguage(code: LanguageCode) {
+    setVocabHomeLanguage(code);
+    setVocabTargetLanguages((previous) => previous.filter((language) => language !== code));
+  }
+
+  // Mindestens eine Ziel-Sprache muss übrig bleiben, sonst ließe sich die
+  // Runde nicht sinnvoll starten.
+  function handleToggleVocabTargetLanguage(code: LanguageCode) {
+    setVocabTargetLanguages((previous) => {
+      if (previous.includes(code)) {
+        return previous.length > 1 ? previous.filter((language) => language !== code) : previous;
+      }
+      return [...previous, code];
+    });
+  }
+
+  function handleStart() {
+    if (selectedGame === 'memory') {
+      if (gridSize === null) return;
+      const players: MemoryPlayer[] = [{ name: player1Name.trim() || 'Spieler 1' }];
+      if (playerCount === 2) {
+        players.push({ name: player2Name.trim() || 'Spieler 2' });
+      }
+      navigation.navigate('MemoryGame', { source, players, gridSize });
+      return;
     }
 
-    if (selectedGame === 'memory' && gridSize !== null) {
-      navigation.navigate('MemoryGame', { source, players, gridSize });
+    if (selectedGame === 'vocab') {
+      if (isProfileLoading || vocabTargetLanguages.length === 0) return;
+      navigation.navigate('VocabGame', {
+        source,
+        homeLanguage: vocabHomeLanguage,
+        targetLanguages: vocabTargetLanguages,
+        photoCount: vocabPhotoCount,
+      });
     }
   }
 
   const isMemorySelected = selectedGame === 'memory';
-  const canStart = !isMemorySelected || gridSize !== null;
+  const isVocabSelected = selectedGame === 'vocab';
+  const canStart = isMemorySelected
+    ? gridSize !== null
+    : !isVocabSelected || (!isProfileLoading && vocabTargetLanguages.length > 0);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -209,50 +270,134 @@ export function GameSelectionScreen({ route, navigation }: Props) {
             </View>
           )}
 
-          <View style={styles.playerSection}>
-            <Text style={styles.sectionLabel}>Spieleranzahl</Text>
-            <View style={styles.segmentRow}>
-              <Pressable
-                style={[styles.segment, playerCount === 1 && styles.segmentActive]}
-                onPress={() => setPlayerCount(1)}
-                accessibilityRole="button"
-                accessibilityLabel="1 Spieler"
-                accessibilityState={{ selected: playerCount === 1 }}
-              >
-                <Text style={[styles.segmentText, playerCount === 1 && styles.segmentTextActive]}>1 Spieler</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.segment, playerCount === 2 && styles.segmentActive]}
-                onPress={() => setPlayerCount(2)}
-                accessibilityRole="button"
-                accessibilityLabel="2 Spieler"
-                accessibilityState={{ selected: playerCount === 2 }}
-              >
-                <Text style={[styles.segmentText, playerCount === 2 && styles.segmentTextActive]}>2 Spieler</Text>
-              </Pressable>
-            </View>
+          {isMemorySelected && (
+            <View style={styles.playerSection}>
+              <Text style={styles.sectionLabel}>Spieleranzahl</Text>
+              <View style={styles.segmentRow}>
+                <Pressable
+                  style={[styles.segment, playerCount === 1 && styles.segmentActive]}
+                  onPress={() => setPlayerCount(1)}
+                  accessibilityRole="button"
+                  accessibilityLabel="1 Spieler"
+                  accessibilityState={{ selected: playerCount === 1 }}
+                >
+                  <Text style={[styles.segmentText, playerCount === 1 && styles.segmentTextActive]}>1 Spieler</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.segment, playerCount === 2 && styles.segmentActive]}
+                  onPress={() => setPlayerCount(2)}
+                  accessibilityRole="button"
+                  accessibilityLabel="2 Spieler"
+                  accessibilityState={{ selected: playerCount === 2 }}
+                >
+                  <Text style={[styles.segmentText, playerCount === 2 && styles.segmentTextActive]}>2 Spieler</Text>
+                </Pressable>
+              </View>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Spieler 1"
-              placeholderTextColor={colors.textSecondary}
-              value={player1Name}
-              onChangeText={setPlayer1Name}
-              accessibilityLabel="Name von Spieler 1"
-              returnKeyType="done"
-            />
-            {playerCount === 2 && (
               <TextInput
                 style={styles.input}
-                placeholder="Spieler 2"
+                placeholder="Spieler 1"
                 placeholderTextColor={colors.textSecondary}
-                value={player2Name}
-                onChangeText={setPlayer2Name}
-                accessibilityLabel="Name von Spieler 2"
+                value={player1Name}
+                onChangeText={setPlayer1Name}
+                accessibilityLabel="Name von Spieler 1"
                 returnKeyType="done"
               />
-            )}
-          </View>
+              {playerCount === 2 && (
+                <TextInput
+                  style={styles.input}
+                  placeholder="Spieler 2"
+                  placeholderTextColor={colors.textSecondary}
+                  value={player2Name}
+                  onChangeText={setPlayer2Name}
+                  accessibilityLabel="Name von Spieler 2"
+                  returnKeyType="done"
+                />
+              )}
+            </View>
+          )}
+
+          {isVocabSelected && (
+            <View style={styles.gridSection}>
+              {isProfileLoading ? (
+                <View style={styles.gridLoadingRow}>
+                  <ActivityIndicator color={colors.primary} />
+                  <Text style={styles.gridHintText}>Einstellungen werden geladen …</Text>
+                </View>
+              ) : (
+                <>
+                  <View>
+                    <Text style={styles.sectionLabel}>Hauptsprache</Text>
+                    <View style={styles.languageChipRow}>
+                      {LANGUAGE_OPTIONS.map((option) => {
+                        const isActive = vocabHomeLanguage === option.code;
+                        return (
+                          <Pressable
+                            key={option.code}
+                            style={[styles.languageChip, isActive && styles.languageChipActive]}
+                            onPress={() => handleSelectVocabHomeLanguage(option.code)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isActive }}
+                            accessibilityLabel={`Hauptsprache ${option.label}`}
+                          >
+                            <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View>
+                    <Text style={styles.sectionLabel}>Ziel-Sprache(n)</Text>
+                    <View style={styles.languageChipRow}>
+                      {LANGUAGE_OPTIONS.filter((option) => option.code !== vocabHomeLanguage).map((option) => {
+                        const isActive = vocabTargetLanguages.includes(option.code);
+                        return (
+                          <Pressable
+                            key={option.code}
+                            style={[styles.languageChip, isActive && styles.languageChipActive]}
+                            onPress={() => handleToggleVocabTargetLanguage(option.code)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isActive }}
+                            accessibilityLabel={`Zielsprache ${option.label}`}
+                          >
+                            <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View>
+                    <Text style={styles.sectionLabel}>Anzahl Fotos</Text>
+                    <View style={styles.gridChipRow}>
+                      {PHOTO_COUNT_OPTIONS.map((count) => {
+                        const isSelected = vocabPhotoCount === count;
+                        return (
+                          <Pressable
+                            key={count}
+                            style={[styles.gridChip, isSelected && styles.gridChipSelected]}
+                            onPress={() => setVocabPhotoCount(count)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${count} Fotos`}
+                            accessibilityState={{ selected: isSelected }}
+                          >
+                            <Text style={[styles.gridChipTitle, isSelected && styles.gridChipTitleSelected]}>
+                              {count}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </>
+              )}
+            </View>
+          )}
 
           <Pressable
             style={[styles.startButton, !canStart && styles.startButtonDisabled]}
@@ -393,6 +538,33 @@ const styles = StyleSheet.create({
   },
   gridChipSubtitleSelected: {
     color: colors.primary,
+  },
+  languageChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  languageChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+  },
+  languageChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  languageChipText: {
+    ...typography.body,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  languageChipTextActive: {
+    color: colors.primaryDark,
   },
   playerSection: {
     gap: spacing.md,
