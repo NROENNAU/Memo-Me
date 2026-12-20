@@ -3,7 +3,7 @@ import { vocab } from './defineVocab';
 
 // Fahrzeuge und Dinge am Straßenrand.
 export const TRANSPORT_VOCAB: VocabEntry[] = [
-  vocab('car', ['car', 'vehicle', 'automobile', 'sedan', 'suv', 'convertible', 'sports car', 'windshield', 'bumper'], {
+  vocab('car', ['car', 'automobile', 'sedan', 'suv', 'convertible', 'sports car', 'windshield', 'bumper'], {
     de: ['Auto', 'Das Auto steht vor dem Haus geparkt.', 'Mit dem Auto fahren wir in die Berge.'],
     en: ['car', 'The car is parked in front of the house.', 'We drive to the mountains by car.'],
     ru: ['машина', 'Машина припаркована перед домом.', 'Мы едем в горы на машине.'],

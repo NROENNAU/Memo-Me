@@ -3,12 +3,12 @@ import { vocab } from './defineVocab';
 
 // Gebäude, Sehenswürdigkeiten, Stadt und Orte unterwegs.
 export const PLACE_VOCAB: VocabEntry[] = [
-  vocab('house', ['house', 'home', 'cottage', 'cabin', 'villa', 'residential', 'chalet'], {
+  vocab('house', ['house', 'cottage', 'cabin', 'villa', 'residential', 'chalet'], {
     de: ['Haus', 'Das Haus hat einen großen Garten.', 'Vor dem Haus parkt ein rotes Auto.'],
     en: ['house', 'The house has a large garden.', 'A red car is parked in front of the house.'],
     ru: ['дом', 'У дома большой сад.', 'Перед домом стоит красная машина.'],
   }),
-  vocab('building', ['building', 'architecture', 'office building', 'apartment building', 'facade', 'infrastructure'], {
+  vocab('building', ['building', 'architecture', 'office building', 'apartment building', 'facade'], {
     de: ['Gebäude', 'Das Gebäude ist über hundert Jahre alt.', 'In dem Gebäude gibt es zwölf Stockwerke.'],
     en: ['building', 'The building is over a hundred years old.', 'The building has twelve floors.'],
     ru: ['здание', 'Этому зданию больше ста лет.', 'В здании двенадцать этажей.'],
@@ -38,7 +38,7 @@ export const PLACE_VOCAB: VocabEntry[] = [
     en: ['village', 'The village lies at the foot of the mountain.', 'Everyone knows everyone in the village.'],
     ru: ['деревня', 'Деревня лежит у подножия горы.', 'В деревне все друг друга знают.'],
   }),
-  vocab('road', ['road', 'street', 'highway', 'asphalt', 'motorway', 'alley', 'sidewalk', 'crosswalk'], {
+  vocab('road', ['road', 'street', 'highway', 'motorway', 'alley', 'crosswalk'], {
     de: ['Straße', 'Die Straße war an diesem Morgen fast leer.', 'Schau nach links und rechts, bevor du über die Straße gehst.'],
     en: ['road', 'The road was almost empty that morning.', 'Look left and right before you cross the road.'],
     ru: ['дорога', 'Дорога тем утром была почти пустой.', 'Посмотри налево и направо, прежде чем переходить дорогу.'],
@@ -68,7 +68,7 @@ export const PLACE_VOCAB: VocabEntry[] = [
     en: ['wall', 'The old wall is covered in ivy.', 'We sit on the wall and eat ice cream.'],
     ru: ['стена', 'Старая стена увита плющом.', 'Мы сидим на стене и едим мороженое.'],
   }),
-  vocab('fence', ['fence', 'railing', 'picket fence'], {
+  vocab('fence', ['fence', 'picket fence'], {
     de: ['Zaun', 'Der Zaun ist frisch gestrichen.', 'Das Pferd schaut über den Zaun.'],
     en: ['fence', 'The fence has just been painted.', 'The horse looks over the fence.'],
     ru: ['забор', 'Забор только что покрасили.', 'Лошадь смотрит через забор.'],

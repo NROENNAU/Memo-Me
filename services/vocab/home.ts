@@ -18,7 +18,7 @@ export const HOME_VOCAB: VocabEntry[] = [
     en: ['bathroom', 'The bathroom has light tiles.', 'The bathroom is always occupied in the morning.'],
     ru: ['ванная', 'В ванной светлая плитка.', 'Утром ванная всегда занята.'],
   }),
-  vocab('living_room', ['living room', 'lounge', 'interior', 'interior design'], {
+  vocab('living_room', ['living room', 'lounge'], {
     de: ['Wohnzimmer', 'Im Wohnzimmer steht ein großes Sofa.', 'Abends spielen wir im Wohnzimmer Karten.'],
     en: ['living room', 'There is a big couch in the living room.', 'In the evening we play cards in the living room.'],
     ru: ['гостиная', 'В гостиной стоит большой диван.', 'Вечером мы играем в карты в гостиной.'],
@@ -28,7 +28,7 @@ export const HOME_VOCAB: VocabEntry[] = [
     en: ['table', 'The food is already on the table.', 'We are all sitting together at the table.'],
     ru: ['стол', 'Еда уже на столе.', 'Мы все вместе сидим за столом.'],
   }),
-  vocab('desk', ['desk', 'writing desk', 'workspace', 'office'], {
+  vocab('desk', ['desk', 'writing desk'], {
     de: ['Schreibtisch', 'Auf dem Schreibtisch liegen viele Papiere.', 'Sie arbeitet jeden Tag am Schreibtisch.'],
     en: ['desk', 'There are lots of papers on the desk.', 'She works at the desk every day.'],
     ru: ['письменный стол', 'На письменном столе лежит много бумаг.', 'Она каждый день работает за письменным столом.'],
@@ -108,7 +108,7 @@ export const HOME_VOCAB: VocabEntry[] = [
     en: ['carpet', 'The carpet is soft underfoot.', 'The cat is lying on the carpet.'],
     ru: ['ковёр', 'Ковёр мягкий под ногами.', 'Кошка лежит на ковре.'],
   }),
-  vocab('painting', ['painting', 'poster', 'picture frame', 'artwork', 'art', 'watercolor paint', 'drawing', 'mural'], {
+  vocab('painting', ['painting', 'poster', 'picture frame', 'artwork', 'watercolor paint', 'drawing', 'mural'], {
     de: ['Bild', 'An der Wand hängt ein großes Bild.', 'Das Bild zeigt eine Landschaft am Meer.'],
     en: ['painting', 'A large painting hangs on the wall.', 'The painting shows a landscape by the sea.'],
     ru: ['картина', 'На стене висит большая картина.', 'На картине изображён морской пейзаж.'],
@@ -163,7 +163,7 @@ export const HOME_VOCAB: VocabEntry[] = [
     en: ['toaster', 'The toast pops freshly out of the toaster.', 'The toaster is next to the coffee machine.'],
     ru: ['тостер', 'Тост выскакивает свежим из тостера.', 'Тостер стоит рядом с кофеваркой.'],
   }),
-  vocab('plate', ['plate', 'tableware', 'porcelain', 'saucer', 'dinnerware', 'dishware'], {
+  vocab('plate', ['plate', 'saucer', 'dinner plate'], {
     de: ['Teller', 'Auf dem Teller liegt ein Stück Kuchen.', 'Nach dem Essen stellt er den Teller in die Spüle.'],
     en: ['plate', 'There is a piece of cake on the plate.', 'After the meal he puts the plate in the sink.'],
     ru: ['тарелка', 'На тарелке лежит кусок торта.', 'После еды он ставит тарелку в раковину.'],
@@ -228,7 +228,7 @@ export const HOME_VOCAB: VocabEntry[] = [
     en: ['laptop', 'He types intently on his laptop.', 'The laptop is open on the table.'],
     ru: ['ноутбук', 'Он сосредоточенно печатает на ноутбуке.', 'Ноутбук лежит открытым на столе.'],
   }),
-  vocab('computer', ['computer', 'desktop computer', 'monitor', 'computer monitor', 'screen'], {
+  vocab('computer', ['computer', 'desktop computer', 'monitor', 'computer monitor'], {
     de: ['Computer', 'Am Computer bearbeitet sie ihre Fotos.', 'Der Computer braucht ein Update.'],
     en: ['computer', 'She edits her photos on the computer.', 'The computer needs an update.'],
     ru: ['компьютер', 'На компьютере она обрабатывает свои фотографии.', 'Компьютеру нужно обновление.'],

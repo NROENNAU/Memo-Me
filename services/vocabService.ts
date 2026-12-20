@@ -8,10 +8,10 @@ import { detectObjects } from '../modules/image-classifier/src';
 import { matchVocabEntry } from './vocabDictionary';
 import { DetectedVocabItem, PlacedVocabItem, VocabRegion } from '../types/vocab';
 
-// Das kleine Objekterkennungsmodell liefert unterhalb dieser Schwelle zu oft
-// Fehltreffer. Szenen-Labels filtert bereits die native Seite (auf iOS über
-// Apples Precision-Kurve je Label), hier daher keine zweite, rohe Schwelle.
-const MIN_OBJECT_CONFIDENCE = 0.45;
+// Das Objekterkennungsmodell liefert unterhalb dieser Schwelle zu oft
+// Fehltreffer (z. B. "Koffer" für einen Rucksack). Szenen-Labels filtert
+// bereits die native Seite, hier daher keine zweite, rohe Schwelle.
+const MIN_OBJECT_CONFIDENCE = 0.6;
 // Mehr Marker würden ein normales Foto schnell unübersichtlich machen.
 const MAX_MARKERS_PER_PHOTO = 6;
 const MAX_CHIPS_PER_PHOTO = 6;
@@ -49,7 +49,13 @@ export async function detectVocabInPhoto(
   for (const { object, entry } of matches) {
     if (seenKeys.has(entry.key)) continue;
 
-    if (object.width > 0 && object.height > 0) {
+    // Szenen-Labels bekommen nur dann einen Marker, wenn ihre Position aus
+    // einer echten Pixel-Segmentierung stammt ("segmentation"). Die alte
+    // Fenster-Schätzung (source "scene") lag zu oft daneben - z. B. "Meer"
+    // auf dem Land -, solche Wörter erscheinen daher unter dem Foto.
+    const hasReliablePosition =
+      object.source !== 'scene' && object.width > 0 && object.height > 0;
+    if (hasReliablePosition) {
       if (positioned.length >= MAX_MARKERS_PER_PHOTO) continue;
       positioned.push({
         entry,

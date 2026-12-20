@@ -33,7 +33,7 @@ export const NATURE_VOCAB: VocabEntry[] = [
     en: ['moon', 'The moon is shining brightly over the sea.', 'The moon is reflected in the lake.'],
     ru: ['луна', 'Луна ярко светит над морем.', 'Луна отражается в озере.'],
   }),
-  vocab('star', ['star', 'stars', 'starry sky', 'night sky', 'milky way', 'nebula', 'comet'], {
+  vocab('star', ['star', 'stars', 'starry sky', 'milky way', 'nebula', 'comet'], {
     de: ['Stern', 'Am Himmel leuchtet ein heller Stern.', 'Ein Stern funkelt über dem Haus.'],
     en: ['star', 'A bright star is shining in the sky.', 'A star is twinkling above the house.'],
     ru: ['звезда', 'На небе сияет яркая звезда.', 'Над домом мерцает звезда.'],
@@ -68,7 +68,7 @@ export const NATURE_VOCAB: VocabEntry[] = [
     en: ['fog', 'In the morning, thick fog lies over the valley.', 'You can hardly see the road in the fog.'],
     ru: ['туман', 'Утром над долиной стоит густой туман.', 'В тумане почти не видно дороги.'],
   }),
-  vocab('snow', ['snow', 'snowy', 'snowfall', 'snowflake', 'winter'], {
+  vocab('snow', ['snow', 'snowy', 'snowfall', 'snowflake'], {
     de: ['Schnee', 'Über Nacht lag frischer Schnee auf den Dächern.', 'Im Schnee sieht man die Spuren eines Fuchses.'],
     en: ['snow', 'Fresh snow covered the roofs overnight.', 'You can see a fox’s tracks in the snow.'],
     ru: ['снег', 'За ночь крыши покрылись свежим снегом.', 'На снегу видны следы лисы.'],
@@ -88,7 +88,7 @@ export const NATURE_VOCAB: VocabEntry[] = [
     en: ['mountain', 'The mountain is covered with snow.', 'We climbed to the top of the mountain.', 'A high mountain rises behind the village.'],
     ru: ['гора', 'Гора покрыта снегом.', 'Мы поднялись на вершину горы.', 'За деревней возвышается высокая гора.'],
   }),
-  vocab('hill', ['hill', 'hills', 'hillside', 'slope'], {
+  vocab('hill', ['hill', 'hills'], {
     de: ['Hügel', 'Auf dem Hügel steht eine alte Kirche.', 'Wir rollen den Hügel hinunter.'],
     en: ['hill', 'An old church stands on the hill.', 'We roll down the hill.'],
     ru: ['холм', 'На холме стоит старая церковь.', 'Мы скатываемся с холма.'],

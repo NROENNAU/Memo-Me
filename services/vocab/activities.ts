@@ -3,7 +3,7 @@ import { vocab } from './defineVocab';
 
 // Freizeit, Sport, Feste und Sportgeräte.
 export const ACTIVITY_VOCAB: VocabEntry[] = [
-  vocab('vacation', ['vacation', 'holiday', 'travel', 'tourism', 'leisure', 'safari', 'sightseeing'], {
+  vocab('vacation', ['vacation', 'holiday', 'safari', 'sightseeing'], {
     de: ['Urlaub', 'Im Urlaub schlafen wir jeden Tag lange.', 'Wir planen schon den nächsten Urlaub.'],
     en: ['vacation', 'On vacation we sleep in every day.', 'We are already planning the next vacation.'],
     ru: ['отпуск', 'В отпуске мы каждый день долго спим.', 'Мы уже планируем следующий отпуск.'],

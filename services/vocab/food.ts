@@ -3,7 +3,7 @@ import { vocab } from './defineVocab';
 
 // Mahlzeiten, Gerichte, Obst, Gemüse und Getränke.
 export const FOOD_VOCAB: VocabEntry[] = [
-  vocab('food', ['food', 'meal', 'dish', 'cuisine', 'fast food', 'bento', 'snack'], {
+  vocab('food', ['food', 'meal', 'dish', 'cuisine', 'fast food', 'bento'], {
     de: ['Essen', 'Das Essen hat allen sehr gut geschmeckt.', 'Das Essen ist gleich fertig.'],
     en: ['food', 'Everyone really enjoyed the food.', 'The food will be ready soon.'],
     ru: ['еда', 'Еда всем очень понравилась.', 'Еда почти готова.'],
