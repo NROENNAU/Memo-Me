@@ -291,22 +291,18 @@ export function VocabGameScreen({ route, navigation }: Props) {
                 <Pressable
                   key={item.entry.key}
                   style={[
-                    styles.objectBox,
+                    styles.vocabMarker,
                     {
-                      left: `${(item.x - item.width / 2) * 100}%`,
-                      top: `${(item.y - item.height / 2) * 100}%`,
-                      width: `${item.width * 100}%`,
-                      height: `${item.height * 100}%`,
+                      left: `${item.x * 100}%`,
+                      top: `${item.y * 100}%`,
                     },
                   ]}
                   onPress={() => handleSelectMarker(index)}
                   accessibilityRole="button"
                   accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
-                  hitSlop={spacing.xs}
+                  hitSlop={spacing.sm}
                 >
-                  <View style={styles.objectBadge}>
-                    <Ionicons name="help-circle" size={18} color={colors.textOnPrimary} />
-                  </View>
+                  <Ionicons name="language-outline" size={18} color={colors.textOnPrimary} />
                 </Pressable>
               ))}
             </View>
@@ -447,20 +443,13 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  objectBox: {
+  vocabMarker: {
     position: 'absolute',
-    borderWidth: 2,
-    borderColor: colors.primary,
-    borderRadius: radius.sm,
-    backgroundColor: 'rgba(124, 92, 255, 0.12)',
-  },
-  objectBadge: {
-    position: 'absolute',
-    top: -14,
-    left: -14,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    marginLeft: -18,
+    marginTop: -18,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
