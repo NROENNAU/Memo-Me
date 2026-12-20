@@ -6,9 +6,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { MemoryCardItem } from '../services/memoryGameService';
+import { MEMORY_GRID_GAP, MemoryCardItem } from '../services/memoryGameService';
 import { MemoryPlayer } from '../types/games';
 import { colors, radius, spacing, typography } from '../theme';
+
+export { MEMORY_GRID_GAP };
 
 export interface MemoryGameResult {
   // Parallel zu players - gefundene Paare je Spieler.
@@ -30,10 +32,9 @@ interface PhotoMemoryBoardProps {
 // Kurze Pause, bevor zwei nicht passende Karten wieder verdeckt werden, damit
 // man sie noch sehen kann.
 const MISMATCH_DELAY_MS = 900;
-// Bewusst enger Abstand zwischen den Karten (statt spacing.sm) - bei einem
-// dichten Raster wie 6x6 zählt jeder Pixel, um noch eine ordentliche
-// Kartengröße zu erreichen (siehe MIN_CARD_SIZE in memoryGameService).
-export const MEMORY_GRID_GAP = spacing.xs;
+// Farben zur Unterscheidung der Spieler:innen (Avatar, Punktzahl, aktiver
+// Rahmen) - zyklisch, falls es künftig mal mehr als 2 Spieler:innen gibt.
+const PLAYER_COLORS = [colors.primary, colors.favorite];
 
 export function PhotoMemoryBoard({ cards, players, onFinished }: PhotoMemoryBoardProps) {
   const gridSize = Math.round(Math.sqrt(cards.length));
@@ -113,17 +114,37 @@ export function PhotoMemoryBoard({ cards, players, onFinished }: PhotoMemoryBoar
   return (
     <View style={styles.container}>
       <View style={styles.scoreRow}>
-        {players.map((player, index) => (
-          <View
-            key={player.name + index}
-            style={[styles.playerBadge, isMultiplayer && index === currentPlayerIndex && styles.playerBadgeActive]}
-          >
-            <Text style={styles.playerName} numberOfLines={1}>
-              {player.name}
-            </Text>
-            <Text style={styles.playerScore}>{scores[index]}</Text>
-          </View>
-        ))}
+        {players.map((player, index) => {
+          const isActive = isMultiplayer && index === currentPlayerIndex;
+          const accentColor = PLAYER_COLORS[index % PLAYER_COLORS.length];
+          const initial = player.name.trim().charAt(0).toUpperCase() || '?';
+
+          return (
+            <View
+              key={player.name + index}
+              style={[styles.playerCard, { borderColor: isActive ? accentColor : 'transparent' }]}
+              accessibilityLabel={isActive ? `${player.name} ist am Zug` : player.name}
+            >
+              <View style={[styles.avatar, { backgroundColor: accentColor }]}>
+                <Text style={styles.avatarText}>{initial}</Text>
+              </View>
+              <View style={styles.playerInfo}>
+                <Text style={styles.playerName} numberOfLines={1}>
+                  {player.name}
+                </Text>
+                <Text style={[styles.playerScore, { color: accentColor }]}>
+                  {scores[index]}
+                  <Text style={styles.playerScoreUnit}> {scores[index] === 1 ? 'Paar' : 'Paare'}</Text>
+                </Text>
+              </View>
+              {isActive && (
+                <View style={[styles.turnDot, { backgroundColor: accentColor }]}>
+                  <Ionicons name="play" size={9} color={colors.textOnPrimary} />
+                </View>
+              )}
+            </View>
+          );
+        })}
       </View>
 
       <View style={styles.grid} onLayout={handleLayout}>
@@ -170,31 +191,65 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  playerBadge: {
+  playerCard: {
+    flex: 1,
+    maxWidth: 220,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.lg,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 1,
   },
-  playerBadgeActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primarySoft,
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    ...typography.body,
+    fontWeight: '700',
+    color: colors.textOnPrimary,
+  },
+  playerInfo: {
+    flexShrink: 1,
   },
   playerName: {
     ...typography.caption,
     fontWeight: '600',
-    color: colors.textPrimary,
-    maxWidth: 100,
+    color: colors.textSecondary,
   },
   playerScore: {
+    ...typography.heading,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  playerScoreUnit: {
     ...typography.caption,
-    fontWeight: '700',
-    color: colors.primary,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  turnDot: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 2,
+    borderWidth: 2,
+    borderColor: colors.surface,
   },
   grid: {
     flexDirection: 'row',

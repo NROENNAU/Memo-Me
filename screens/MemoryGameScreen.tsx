@@ -7,17 +7,22 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, Vi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { MEMORY_GRID_GAP, MemoryGameResult, PhotoMemoryBoard } from '../components/PhotoMemoryBoard';
-import { buildMemoryCards, chooseMemoryGridSize, fetchMemoryPhotoPool, MemoryCardItem } from '../services/memoryGameService';
+import { MemoryGameResult, PhotoMemoryBoard } from '../components/PhotoMemoryBoard';
+import {
+  BOARD_HORIZONTAL_PADDING,
+  buildMemoryCards,
+  fetchMemoryPhotoPool,
+  getSelectableGridSizes,
+  MEMORY_GRID_GAP,
+  MemoryCardItem,
+} from '../services/memoryGameService';
 import { RootStackParamList } from '../types/navigation';
 import { colors, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MemoryGame'>;
 
-const BOARD_HORIZONTAL_PADDING = spacing.lg * 2;
-
 export function MemoryGameScreen({ route, navigation }: Props) {
-  const { source, players } = route.params;
+  const { source, players, gridSize: requestedGridSize } = route.params;
   const { width } = useWindowDimensions();
   const [cards, setCards] = useState<MemoryCardItem[] | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -32,7 +37,16 @@ export function MemoryGameScreen({ route, navigation }: Props) {
     try {
       const photoPool = await fetchMemoryPhotoPool(source);
       const availableWidth = width - BOARD_HORIZONTAL_PADDING;
-      const gridSize = chooseMemoryGridSize(availableWidth, MEMORY_GRID_GAP, photoPool.length);
+      // Normalerweise passt die auf dem Spielauswahl-Bildschirm gewählte
+      // Rastergröße exakt - zur Sicherheit (z. B. Bildschirmdrehung oder
+      // zwischenzeitlich gelöschte Fotos) wird trotzdem noch einmal auf eine
+      // tatsächlich spielbare Größe zurückgefallen.
+      const selectableSizes = getSelectableGridSizes(availableWidth, MEMORY_GRID_GAP, photoPool.length);
+      const gridSize = selectableSizes.includes(requestedGridSize)
+        ? requestedGridSize
+        : selectableSizes.length > 0
+          ? selectableSizes[selectableSizes.length - 1]
+          : null;
 
       if (gridSize === null) {
         setErrorMessage('Für Memory werden mindestens 2 unterschiedliche Fotos in dieser Quelle benötigt.');
@@ -44,7 +58,7 @@ export function MemoryGameScreen({ route, navigation }: Props) {
       console.error('Memory-Spielfeld konnte nicht geladen werden:', error);
       setErrorMessage('Deine Fotos konnten nicht geladen werden.');
     }
-  }, [source, width]);
+  }, [source, width, requestedGridSize]);
 
   useEffect(() => {
     loadGame();

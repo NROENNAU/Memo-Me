@@ -1,9 +1,12 @@
 // Zwischenschritt nach der Fotoquellen-Auswahl: welches Spiel gespielt wird
-// (aktuell nur Memory, weitere Kacheln kommen später dazu) und mit wie
-// vielen Spielern - 1 Spieler löst allein, 2 Spieler spielen abwechselnd
-// gegeneinander, jeweils mit eigenem Namen für die Punkteanzeige im Spiel.
-import React, { useState } from 'react';
+// (aktuell nur Memory, weitere Kacheln kommen später dazu), mit wie vielen
+// Spielern - 1 Spieler löst allein, 2 Spieler spielen abwechselnd
+// gegeneinander, jeweils mit eigenem Namen für die Punkteanzeige im Spiel -
+// und bei Memory zusätzlich die Rastergröße (wie viele Paare), begrenzt auf
+// das, was die gewählte Fotoquelle und der Bildschirm tatsächlich hergeben.
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,6 +14,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +22,13 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { GameId, MemoryPlayer } from '../types/games';
 import { RootStackParamList } from '../types/navigation';
+import {
+  BOARD_HORIZONTAL_PADDING,
+  CANDIDATE_GRID_SIZES,
+  fetchMemoryPhotoPool,
+  getSelectableGridSizes,
+  MEMORY_GRID_GAP,
+} from '../services/memoryGameService';
 import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameSelection'>;
@@ -35,21 +46,65 @@ type PlayerCount = 1 | 2;
 
 export function GameSelectionScreen({ route, navigation }: Props) {
   const { source } = route.params;
+  const { width } = useWindowDimensions();
   const [selectedGame, setSelectedGame] = useState<GameId>(GAMES[0].id);
   const [playerCount, setPlayerCount] = useState<PlayerCount>(1);
   const [player1Name, setPlayer1Name] = useState('');
   const [player2Name, setPlayer2Name] = useState('');
 
+  // Rastergröße für Memory: wird erst wählbar, sobald bekannt ist, wie viele
+  // unterschiedliche Fotos die Quelle überhaupt hergibt.
+  const [photoCount, setPhotoCount] = useState<number | null>(null);
+  const [gridSize, setGridSize] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    let isCancelled = false;
+    setPhotoCount(null);
+    setLoadError(false);
+
+    fetchMemoryPhotoPool(source)
+      .then((pool) => {
+        if (!isCancelled) setPhotoCount(pool.length);
+      })
+      .catch((error) => {
+        console.error('Foto-Anzahl für Memory konnte nicht ermittelt werden:', error);
+        if (!isCancelled) setLoadError(true);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [source]);
+
+  const selectableGridSizes =
+    photoCount === null ? [] : getSelectableGridSizes(width - BOARD_HORIZONTAL_PADDING, MEMORY_GRID_GAP, photoCount);
+
+  // Vorschlag "so viele Bilder wie möglich" als Default, sobald die Auswahl
+  // feststeht - danach darf die Spieler:in jederzeit ein kleineres Raster
+  // wählen, ohne dass der Vorschlag sie überschreibt.
+  useEffect(() => {
+    if (gridSize === null && selectableGridSizes.length > 0) {
+      setGridSize(selectableGridSizes[selectableGridSizes.length - 1]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectableGridSizes.join(',')]);
+
   function handleStart() {
+    if (selectedGame === 'memory' && gridSize === null) return;
+
     const players: MemoryPlayer[] = [{ name: player1Name.trim() || 'Spieler 1' }];
     if (playerCount === 2) {
       players.push({ name: player2Name.trim() || 'Spieler 2' });
     }
 
-    if (selectedGame === 'memory') {
-      navigation.navigate('MemoryGame', { source, players });
+    if (selectedGame === 'memory' && gridSize !== null) {
+      navigation.navigate('MemoryGame', { source, players, gridSize });
     }
   }
+
+  const isMemorySelected = selectedGame === 'memory';
+  const canStart = !isMemorySelected || gridSize !== null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -90,6 +145,69 @@ export function GameSelectionScreen({ route, navigation }: Props) {
               );
             })}
           </View>
+
+          {isMemorySelected && (
+            <View style={styles.gridSection}>
+              <Text style={styles.sectionLabel}>Rastergröße</Text>
+
+              {loadError ? (
+                <Text style={styles.gridHintText}>
+                  Fotos konnten nicht geladen werden. Bitte Fotoquelle erneut auswählen.
+                </Text>
+              ) : photoCount === null ? (
+                <View style={styles.gridLoadingRow}>
+                  <ActivityIndicator color={colors.primary} />
+                  <Text style={styles.gridHintText}>Fotos werden geprüft …</Text>
+                </View>
+              ) : selectableGridSizes.length === 0 ? (
+                <Text style={styles.gridHintText}>
+                  Zu wenige Fotos für Memory. Bitte eine Fotoquelle mit mindestens 4 Fotos wählen.
+                </Text>
+              ) : (
+                <View style={styles.gridChipRow}>
+                  {CANDIDATE_GRID_SIZES.map((size) => {
+                    const pairCount = (size * size) / 2;
+                    const isSelectable = selectableGridSizes.includes(size);
+                    const isSelected = gridSize === size;
+                    return (
+                      <Pressable
+                        key={size}
+                        style={[
+                          styles.gridChip,
+                          isSelected && styles.gridChipSelected,
+                          !isSelectable && styles.gridChipDisabled,
+                        ]}
+                        onPress={() => isSelectable && setGridSize(size)}
+                        disabled={!isSelectable}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${size}×${size}, ${pairCount} Paare`}
+                        accessibilityState={{ selected: isSelected, disabled: !isSelectable }}
+                      >
+                        <Text
+                          style={[
+                            styles.gridChipTitle,
+                            isSelected && styles.gridChipTitleSelected,
+                            !isSelectable && styles.gridChipTitleDisabled,
+                          ]}
+                        >
+                          {size}×{size}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.gridChipSubtitle,
+                            isSelected && styles.gridChipSubtitleSelected,
+                            !isSelectable && styles.gridChipTitleDisabled,
+                          ]}
+                        >
+                          {pairCount} Paare
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
 
           <View style={styles.playerSection}>
             <Text style={styles.sectionLabel}>Spieleranzahl</Text>
@@ -137,10 +255,12 @@ export function GameSelectionScreen({ route, navigation }: Props) {
           </View>
 
           <Pressable
-            style={styles.startButton}
+            style={[styles.startButton, !canStart && styles.startButtonDisabled]}
             onPress={handleStart}
+            disabled={!canStart}
             accessibilityRole="button"
             accessibilityLabel="Spiel starten"
+            accessibilityState={{ disabled: !canStart }}
           >
             <Text style={styles.startButtonText}>Spiel starten</Text>
           </Pressable>
@@ -216,6 +336,64 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     textAlign: 'center',
   },
+  gridSection: {
+    gap: spacing.md,
+  },
+  gridLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  gridHintText: {
+    ...typography.body,
+    color: colors.textSecondary,
+  },
+  gridChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  gridChip: {
+    minWidth: 76,
+    minHeight: MIN_TOUCH_TARGET,
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    gap: 2,
+  },
+  gridChipSelected: {
+    borderColor: colors.primary,
+    borderWidth: 2,
+    backgroundColor: colors.primarySoft,
+  },
+  gridChipDisabled: {
+    backgroundColor: colors.background,
+    borderColor: colors.border,
+  },
+  gridChipTitle: {
+    ...typography.body,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  gridChipTitleSelected: {
+    color: colors.primary,
+  },
+  gridChipTitleDisabled: {
+    color: colors.textSecondary,
+  },
+  gridChipSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+  gridChipSubtitleSelected: {
+    color: colors.primary,
+  },
   playerSection: {
     gap: spacing.md,
   },
@@ -266,6 +444,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: radius.md,
     backgroundColor: colors.primary,
+  },
+  startButtonDisabled: {
+    backgroundColor: colors.border,
   },
   startButtonText: {
     ...typography.button,
