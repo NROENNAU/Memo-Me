@@ -19,6 +19,19 @@ export function languageLabel(code: LanguageCode): string {
   return LANGUAGE_OPTIONS.find((option) => option.code === code)?.label ?? code;
 }
 
+// BCP-47-Sprachcode für die Sprachausgabe (expo-speech) - die OS-eigene
+// Text-to-Speech-Engine erwartet ein konkretes Länder-Locale, nicht nur den
+// zweistelligen Sprachcode.
+const TTS_LOCALES: Record<LanguageCode, string> = {
+  de: 'de-DE',
+  en: 'en-US',
+  ru: 'ru-RU',
+};
+
+export function ttsLocale(code: LanguageCode): string {
+  return TTS_LOCALES[code];
+}
+
 // Wort + ein Beispielsatz, der das Wort im Kontext zeigt - in einer
 // bestimmten Sprache.
 export interface VocabTranslation {

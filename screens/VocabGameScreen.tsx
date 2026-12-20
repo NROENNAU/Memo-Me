@@ -65,8 +65,9 @@ interface QuizQuestion {
 }
 
 // Mehr Kandidaten als gewünschte Foto-Anzahl holen, da unterwegs
-// Screenshots/Belege übersprungen werden (siehe isJunkLabels).
-const CANDIDATE_OVERSAMPLE_FACTOR = 3;
+// Screenshots/Belege (siehe isJunkLabels) sowie Fotos ohne erkannte Vokabel
+// übersprungen werden.
+const CANDIDATE_OVERSAMPLE_FACTOR = 4;
 // Begrenzung, damit das Abschluss-Quiz auch bei vielen angetippten Vokabeln
 // und mehreren Ziel-Sprachen kurzweilig bleibt statt endlos zu werden.
 const MAX_QUIZ_QUESTIONS = 12;
@@ -152,6 +153,10 @@ export function VocabGameScreen({ route, navigation }: Props) {
           detectVocabInPhoto(details.uri),
           getPhotoAspectRatio(details.uri),
         ]);
+        // Ein Foto ohne erkannte Vokabel bringt in dieser Runde nichts - statt
+        // es leer anzuzeigen, wird einfach das nächste Kandidatenfoto versucht.
+        if (items.length === 0) continue;
+
         shownCountRef.current += 1;
         if (!isMountedRef.current) return;
         setShownCount(shownCountRef.current);
@@ -305,10 +310,6 @@ export function VocabGameScreen({ route, navigation }: Props) {
                 </Pressable>
               ))}
             </View>
-
-            {currentPhoto.items.length === 0 && (
-              <Text style={styles.hintText}>Auf diesem Foto wurde nichts Bekanntes erkannt.</Text>
-            )}
 
             {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
               <View style={styles.cardPanel}>
@@ -470,11 +471,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 4,
     elevation: 4,
-  },
-  hintText: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    textAlign: 'center',
   },
   cardPanel: {
     width: '100%',

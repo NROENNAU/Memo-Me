@@ -90,7 +90,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tree',
-    aliases: ['tree', 'oak', 'pine', 'palm tree'],
+    aliases: ['tree', 'oak', 'pine', 'palm tree', 'plant', 'vegetation', 'shrub', 'bush'],
     translations: {
       de: { word: 'Baum', example: 'Der Baum spendet angenehmen Schatten.' },
       en: { word: 'tree', example: 'The tree provides pleasant shade.' },
@@ -135,7 +135,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sea',
-    aliases: ['sea', 'ocean', 'wave', 'surf'],
+    aliases: ['sea', 'ocean', 'wave', 'surf', 'water', 'water body'],
     translations: {
       de: { word: 'Meer', example: 'Das Meer war an diesem Tag ganz ruhig.' },
       en: { word: 'sea', example: 'The sea was very calm that day.' },
@@ -225,7 +225,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'road',
-    aliases: ['road', 'street', 'highway'],
+    aliases: ['road', 'street', 'highway', 'trail', 'path', 'pathway', 'dirt road', 'hiking trail'],
     translations: {
       de: { word: 'Straße', example: 'Die Straße war an diesem Morgen fast leer.' },
       en: { word: 'road', example: 'The road was almost empty that morning.' },
@@ -252,7 +252,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'boat',
-    aliases: ['boat', 'ship', 'sailboat', 'yacht', 'canoe'],
+    aliases: ['boat', 'ship', 'sailboat', 'yacht', 'canoe', 'harbor', 'harbour', 'marina', 'dock', 'pier'],
     translations: {
       de: { word: 'Boot', example: 'Das Boot schaukelte sanft auf den Wellen.' },
       en: { word: 'boat', example: 'The boat rocked gently on the waves.' },

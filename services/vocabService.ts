@@ -15,8 +15,8 @@ import { DetectedVocabItem } from '../types/vocab';
 // offensichtliche Fehltreffer auszusortieren.
 const MIN_CONFIDENCE = 0.3;
 // Mehr Marker würden auf einem normalen Foto schnell unübersichtlich - die
-// native Seite liefert ohnehin höchstens so viele (siehe dort).
-const MAX_MARKERS_PER_PHOTO = 4;
+// native Seite liefert ohnehin höchstens so viele Rohtreffer (siehe dort).
+const MAX_MARKERS_PER_PHOTO = 6;
 
 export async function detectVocabInPhoto(localUri: string): Promise<DetectedVocabItem[]> {
   let objects: Awaited<ReturnType<typeof detectObjects>> = [];

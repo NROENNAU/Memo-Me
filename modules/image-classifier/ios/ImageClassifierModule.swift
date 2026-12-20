@@ -22,9 +22,18 @@ private let maxThumbnailDimension: CGFloat = 320
 // nach dem Zuschneiden auf die erkannte Begrenzung noch sauber klassifizieren
 // lassen.
 private let maxObjectDetectionDimension: CGFloat = 640
-// Höchstens so viele Objekte pro Foto - mehr würden auf einem normalen Foto
-// ohnehin zu unübersichtlichen Markern führen (siehe vocabService.ts).
-private let maxDetectedObjects = 4
+// Höchstens so viele auffällige Einzelobjekte (Personen, Tiere, Fahrzeuge, ...)
+// über die Salienz-Erkennung - die liefert meist nur ein bis zwei wirklich
+// abgegrenzte Objekte, mehr braucht es hier nicht.
+private let maxSalientObjects = 2
+// Festes Raster über das ganze Bild (Spalten x Zeilen), damit auch große
+// Szenenbestandteile erfasst werden, die die Salienz-Erkennung ignoriert,
+// weil sie kein abgegrenztes "Objekt" sind (Himmel, Wasser, Berge, Wald, ...).
+private let gridColumns = 2
+private let gridRows = 2
+// Obergrenze für die Gesamtzahl zurückgegebener Treffer (Salienz + Raster,
+// vor Deduplizierung/Vokabel-Zuordnung auf der JS-Seite).
+private let maxDetectedObjects = 6
 
 private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGImage {
   guard let url = URL(string: localUri),
@@ -69,68 +78,111 @@ public class ImageClassifierModule: Module {
       }
     }
 
-    // Findet einzelne, voneinander abgegrenzte Gegenstände im Foto (über
-    // Apples eingebaute, modell-freie Salienz-Erkennung - "was sticht im
-    // Bild heraus") und klassifiziert jeden gefundenen Bildausschnitt
-    // einzeln. So lässt sich - anders als bei classifyImage, das nur Labels
-    // fürs ganze Bild liefert - ein Marker direkt auf dem erkannten
-    // Gegenstand platzieren, nicht nur irgendwo im Foto. Koordinaten werden
-    // normalisiert (0-1) mit Ursprung oben links zurückgegeben, wie in der
-    // RN-Oberfläche üblich (Vision selbst nutzt intern unten links).
+    // Findet mehrere, voneinander verschiedene Dinge im Foto und ordnet
+    // jedem eine eigene Position zu - kombiniert zwei Quellen:
+    // 1) Apples modell-freie Salienz-Erkennung ("was sticht im Bild
+    //    heraus") für klar abgegrenzte Einzelobjekte (Person, Tier, Auto, ...).
+    //    Sie erkennt aber kaum je Szenenbestandteile wie Himmel oder Wasser,
+    //    da die nicht als "Objekt" gelten.
+    // 2) Ein festes Raster über das ganze Bild, das genau solche großen
+    //    Szenenbestandteile einfängt, indem jede Rasterzelle einzeln
+    //    klassifiziert wird.
+    // Für beide gilt: der jeweilige Bildausschnitt wird einzeln über
+    // VNClassifyImageRequest klassifiziert, wie bei classifyImage - nur dass
+    // sich so, anders als bei einer Klassifikation des gesamten Fotos, ein
+    // Marker direkt auf die zugehörige Bildstelle setzen lässt. Koordinaten
+    // werden normalisiert (0-1) mit Ursprung oben links zurückgegeben, wie in
+    // der RN-Oberfläche üblich (Vision selbst nutzt für Begrenzungsrahmen
+    // intern unten links).
     AsyncFunction("detectObjects") { (localUri: String) -> [[String: Any]] in
       let cgImage = try loadCGImage(localUri: localUri, maxDimension: maxObjectDetectionDimension)
       let imageWidth = CGFloat(cgImage.width)
       let imageHeight = CGFloat(cgImage.height)
+      guard imageWidth > 0, imageHeight > 0 else { return [] }
 
-      let saliencyRequest = VNGenerateObjectnessBasedSaliencyImageRequest()
-      let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-      try handler.perform([saliencyRequest])
-
-      guard let saliencyObservation = saliencyRequest.results?.first,
-        let salientObjects = saliencyObservation.salientObjects
-      else {
-        return []
-      }
-
-      var results: [[String: Any]] = []
-
-      for boundingBoxObservation in salientObjects.prefix(maxDetectedObjects) {
-        // Vision liefert normalisierte Rechtecke mit Ursprung unten links
-        // (Y wächst nach oben) - für das Zuschneiden des CGImage (Ursprung
-        // oben links, Y wächst nach unten) muss Y gespiegelt werden.
-        let box = boundingBoxObservation.boundingBox
-        let topLeftY = 1 - box.origin.y - box.height
-
+      // Klassifiziert einen normalisierten Bildausschnitt (Ursprung oben
+      // links, wie in der RN-Oberfläche) und liefert dessen Top-Label.
+      func classifyNormalizedRegion(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat)
+        -> (identifier: String, confidence: Float)?
+      {
         let cropRect = CGRect(
-          x: box.origin.x * imageWidth,
-          y: topLeftY * imageHeight,
-          width: box.width * imageWidth,
-          height: box.height * imageHeight
+          x: x * imageWidth,
+          y: y * imageHeight,
+          width: width * imageWidth,
+          height: height * imageHeight
         ).integral.intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
 
         guard cropRect.width > 1, cropRect.height > 1,
           let croppedImage = cgImage.cropping(to: cropRect)
         else {
-          continue
+          return nil
         }
 
         let classifyRequest = VNClassifyImageRequest()
         let classifyHandler = VNImageRequestHandler(cgImage: croppedImage, options: [:])
         try? classifyHandler.perform([classifyRequest])
 
-        guard let topLabel = classifyRequest.results?.first else { continue }
-
-        results.append([
-          "identifier": topLabel.identifier,
-          "confidence": topLabel.confidence,
-          "x": box.origin.x + box.width / 2,
-          "y": topLeftY + box.height / 2,
-          "width": box.width,
-          "height": box.height,
-        ])
+        guard let topLabel = classifyRequest.results?.first else { return nil }
+        return (topLabel.identifier, topLabel.confidence)
       }
 
-      return results
+      var results: [[String: Any]] = []
+
+      // 1) Salienz-Erkennung für klar abgegrenzte Einzelobjekte.
+      let saliencyRequest = VNGenerateObjectnessBasedSaliencyImageRequest()
+      let saliencyHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+      try? saliencyHandler.perform([saliencyRequest])
+
+      if let salientObjects = saliencyRequest.results?.first?.salientObjects {
+        for boundingBoxObservation in salientObjects.prefix(maxSalientObjects) {
+          // Vision liefert normalisierte Rechtecke mit Ursprung unten links
+          // (Y wächst nach oben) - für das Zuschneiden des CGImage (Ursprung
+          // oben links, Y wächst nach unten) muss Y gespiegelt werden.
+          let box = boundingBoxObservation.boundingBox
+          let topLeftY = 1 - box.origin.y - box.height
+
+          guard
+            let (identifier, confidence) = classifyNormalizedRegion(
+              x: box.origin.x, y: topLeftY, width: box.width, height: box.height)
+          else { continue }
+
+          results.append([
+            "identifier": identifier,
+            "confidence": confidence,
+            "x": box.origin.x + box.width / 2,
+            "y": topLeftY + box.height / 2,
+            "width": box.width,
+            "height": box.height,
+          ])
+        }
+      }
+
+      // 2) Festes Raster für Szenenbestandteile, die die Salienz-Erkennung
+      // übergeht.
+      let tileWidth: CGFloat = 1.0 / CGFloat(gridColumns)
+      let tileHeight: CGFloat = 1.0 / CGFloat(gridRows)
+      for row in 0..<gridRows {
+        for column in 0..<gridColumns {
+          let originX = CGFloat(column) * tileWidth
+          let originY = CGFloat(row) * tileHeight
+
+          guard
+            let (identifier, confidence) = classifyNormalizedRegion(
+              x: originX, y: originY, width: tileWidth, height: tileHeight)
+          else { continue }
+
+          results.append([
+            "identifier": identifier,
+            "confidence": confidence,
+            "x": originX + tileWidth / 2,
+            "y": originY + tileHeight / 2,
+            "width": tileWidth,
+            "height": tileHeight,
+          ])
+        }
+      }
+
+      return Array(results.prefix(maxDetectedObjects))
     }
   }
 }

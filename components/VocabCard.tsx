@@ -3,14 +3,23 @@
 // Beispielsatz. Wird sowohl beim Antippen eines Markers im Vokabel-Lernspiel
 // als auch (optional) als Auflösung im Abschluss-Quiz verwendet.
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { languageLabel, LanguageCode, VocabEntry } from '../types/vocab';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Speech from 'expo-speech';
+import { Ionicons } from '@expo/vector-icons';
+import { languageLabel, LanguageCode, ttsLocale, VocabEntry } from '../types/vocab';
 import { colors, spacing, typography } from '../theme';
 
 interface VocabCardProps {
   entry: VocabEntry;
   homeLanguage: LanguageCode;
   targetLanguages: LanguageCode[];
+}
+
+function speak(word: string, language: LanguageCode) {
+  // Vorherige Ausgabe abbrechen, damit sich bei schnellem Antippen
+  // mehrerer Wörter nichts überlappt.
+  Speech.stop();
+  Speech.speak(word, { language: ttsLocale(language) });
 }
 
 export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardProps) {
@@ -30,6 +39,15 @@ export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardPro
             <View style={styles.targetHeader}>
               <Text style={styles.targetLanguageLabel}>{languageLabel(language)}</Text>
               <Text style={styles.targetWord}>{translation.word}</Text>
+              <Pressable
+                style={styles.speakButton}
+                onPress={() => speak(translation.word, language)}
+                accessibilityRole="button"
+                accessibilityLabel={`${translation.word} auf ${languageLabel(language)} aussprechen`}
+                hitSlop={spacing.sm}
+              >
+                <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
+              </Pressable>
             </View>
             <Text style={styles.example}>{translation.example}</Text>
           </View>
@@ -59,8 +77,15 @@ const styles = StyleSheet.create({
   },
   targetHeader: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: spacing.sm,
+  },
+  speakButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   targetLanguageLabel: {
     ...typography.caption,
