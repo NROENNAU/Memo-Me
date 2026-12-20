@@ -99,6 +99,38 @@ Tunnel-Dienste wie ngrok/Cloudflare Tunnel grundsätzlich.
 - ✅ Navigation: Onboarding nur beim ersten Mal, danach Fotoquelle → Quiz → Ergebnis,
   Einstellungen als Modal erreichbar
 
+## Sprachmodus („Sprachen lernen“)
+
+Neues Spiel in der Spielauswahl: Aus den eigenen Fotos wird eine Sprach-App.
+Aktuell für **Englisch** und **Russisch**, alles läuft **auf dem Gerät**:
+
+| Funktion | Technik (kostenlos, in iOS eingebaut) |
+|---|---|
+| Dinge auf Fotos erkennen | Apple Vision (bestehendes Modul `image-classifier`, mit Cache) |
+| Wörter + Sätze übersetzen (EN → RU/DE) | Apple Übersetzen (`Translation`), Sprachpakete lokal |
+| Umschrift Kyrillisch → Lateinisch | ICU-Transformation (`String.applyingTransform`) |
+| Beispielsätze & Lerngeschichten | Apple Foundation Models (On-Device-KI), schreibt Englisch, Übersetzung danach |
+| Aussprache | iOS-Sprachausgabe (`expo-speech`) |
+
+Bausteine:
+- `modules/language-ai` – natives Swift-Modul (Übersetzung, Sprachpaket-Download, Umschrift, Wortkarte, Geschichte)
+- `services/languageService.ts` – Wortauswahl aus Bild-Labels, Übersetzen, Beispielsätze, Geschichten
+- `services/vocabQuizService.ts` – Übungsrunden mit vier Fragearten (Foto → Wort, Hören → Foto, Bedeutung, Lückensatz)
+- `db/vocabularyRepository.ts` – Wortbuch, Karteikasten (Spaced Repetition), Lernserie, Geschichten
+- Screens: `LanguageHomeScreen`, `WordDiscoveryScreen`, `VocabQuizScreen`, `StoryScreen`, `WordbookScreen`
+
+Warum die KI Englisch schreibt: Apple Intelligence unterstützt Russisch (noch) nicht –
+die On-Device-Übersetzung dagegen schon.
+
+## Auf dem iPhone testen – ohne Mac
+
+1. Einmalig: auf expo.dev unter *Account settings → Access tokens* einen Token anlegen und
+   im GitHub-Repo unter *Settings → Secrets and variables → Actions* als `EXPO_TOKEN` speichern.
+2. GitHub → *Actions* → **„iPhone-App bauen“** → *Run workflow* (Branch wählen, Profil `preview`).
+3. Nach dem Build: expo.dev → Projekt *memo-me* → *Builds* → Installieren (QR-Code/Link am iPhone öffnen).
+4. Spätere reine Code-Änderungen: **„App-Update senden“** – die App lädt sie beim nächsten Start.
+   Änderungen an Swift-Modulen brauchen immer einen neuen Build.
+
 ## Design
 
 Ein Mockup-Sheet als Stil-Referenz (Farben, Typografie, Layout) liegt unter

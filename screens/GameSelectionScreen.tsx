@@ -29,7 +29,10 @@ interface GameOption {
 }
 
 // Weitere Spiele werden hier einfach als zusätzlicher Eintrag ergänzt.
-const GAMES: GameOption[] = [{ id: 'memory', title: 'Memory', icon: 'grid-outline' }];
+const GAMES: GameOption[] = [
+  { id: 'memory', title: 'Memory', icon: 'grid-outline' },
+  { id: 'language', title: 'Sprachen lernen', icon: 'language-outline' },
+];
 
 type PlayerCount = 1 | 2;
 
@@ -48,6 +51,8 @@ export function GameSelectionScreen({ route, navigation }: Props) {
 
     if (selectedGame === 'memory') {
       navigation.navigate('MemoryGame', { source, players });
+    } else if (selectedGame === 'language') {
+      navigation.navigate('LanguageHome', { source });
     }
   }
 
@@ -91,6 +96,7 @@ export function GameSelectionScreen({ route, navigation }: Props) {
             })}
           </View>
 
+          {selectedGame === 'memory' ? (
           <View style={styles.playerSection}>
             <Text style={styles.sectionLabel}>Spieleranzahl</Text>
             <View style={styles.segmentRow}>
@@ -135,14 +141,15 @@ export function GameSelectionScreen({ route, navigation }: Props) {
               />
             )}
           </View>
+          ) : null}
 
           <Pressable
             style={styles.startButton}
             onPress={handleStart}
             accessibilityRole="button"
-            accessibilityLabel="Spiel starten"
+            accessibilityLabel={selectedGame === 'language' ? 'Sprachmodus starten' : 'Spiel starten'}
           >
-            <Text style={styles.startButtonText}>Spiel starten</Text>
+            <Text style={styles.startButtonText}>{selectedGame === 'language' ? "Los geht's" : 'Spiel starten'}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

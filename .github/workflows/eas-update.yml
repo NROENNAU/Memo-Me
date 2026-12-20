@@ -1,0 +1,37 @@
+# Schickt reine Code-Änderungen (JavaScript/TypeScript) ohne neuen Build
+# direkt auf die installierte Test-App (EAS Update, kostenloser Tarif).
+# Start: GitHub -> Actions -> "App-Update senden" -> Run workflow.
+# Wichtig: Änderungen an nativen Modulen (Swift, modules/*/ios) brauchen
+# immer einen neuen Build über "iPhone-App bauen".
+name: App-Update senden
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'Kurze Beschreibung der Änderung'
+        required: true
+        default: 'Neuer Stand'
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+
+      - name: Update für die Test-App veröffentlichen
+        env:
+          UPDATE_MESSAGE: ${{ inputs.message }}
+        run: eas update --channel preview --platform ios --message "$UPDATE_MESSAGE" --non-interactive

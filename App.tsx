@@ -12,6 +12,11 @@ import { GameSelectionScreen } from './screens/GameSelectionScreen';
 import { MemoryGameScreen } from './screens/MemoryGameScreen';
 import { PhotoSwipeScreen } from './screens/PhotoSwipeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { LanguageHomeScreen } from './screens/LanguageHomeScreen';
+import { WordDiscoveryScreen } from './screens/WordDiscoveryScreen';
+import { VocabQuizScreen } from './screens/VocabQuizScreen';
+import { StoryScreen } from './screens/StoryScreen';
+import { WordbookScreen } from './screens/WordbookScreen';
 import { usePhotoLibraryPermission } from './hooks/usePhotoLibraryPermission';
 import { initDatabase } from './db/database';
 import { RootStackParamList } from './types/navigation';
@@ -53,6 +58,11 @@ export default function App() {
                 <Stack.Screen name="MemoryGame" component={MemoryGameScreen} />
                 <Stack.Screen name="PhotoSwipe" component={PhotoSwipeScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} options={{ presentation: 'modal' }} />
+                <Stack.Screen name="LanguageHome" component={LanguageHomeScreen} />
+                <Stack.Screen name="WordDiscovery" component={WordDiscoveryScreen} />
+                <Stack.Screen name="VocabQuiz" component={VocabQuizScreen} />
+                <Stack.Screen name="Story" component={StoryScreen} />
+                <Stack.Screen name="Wordbook" component={WordbookScreen} />
               </>
             ) : (
               <Stack.Screen name="Onboarding">

@@ -1,6 +1,7 @@
 // Liste aller Screens der App-Navigation und deren Übergabe-Parameter.
 import { PhotoSource } from './PhotoSource';
 import { MemoryPlayer } from './games';
+import { LanguageCode } from '../services/languageConfig';
 
 export type RootStackParamList = {
   Onboarding: undefined;
@@ -14,4 +15,10 @@ export type RootStackParamList = {
   // erreichbar, seit die App auf einzelne, fokussierte Spiele umgestellt wurde.
   PhotoSwipe: { source: PhotoSource };
   Settings: undefined;
+  // Sprachmodus: Wörter aus eigenen Fotos lernen
+  LanguageHome: { source: PhotoSource };
+  WordDiscovery: { source: PhotoSource; language: LanguageCode };
+  VocabQuiz: { language: LanguageCode; extraRound?: boolean };
+  Story: { language: LanguageCode };
+  Wordbook: { language: LanguageCode };
 };

@@ -94,3 +94,66 @@ CREATE TABLE IF NOT EXISTS Gesichter (
   erstellt_am INTEGER NOT NULL                   -- Zeitpunkt der Eingabe (Unix-Millisekunden)
 );
 `;
+
+// ---------------------------------------------------------------------------
+// Sprachmodus
+// ---------------------------------------------------------------------------
+
+// Tabelle "Vokabeln": ein Eintrag pro gelerntem Wort und Zielsprache.
+// Grundlage ist das englische Wort aus der on-device Bilderkennung
+// (wort_en); die Übersetzungen entstehen auf dem Gerät (Apple Übersetzen).
+// box/faellig_am bilden ein einfaches Karteikasten-System (Spaced Repetition).
+export const CREATE_VOKABELN_TABLE = `
+CREATE TABLE IF NOT EXISTS Vokabeln (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sprache TEXT NOT NULL,            -- Zielsprache, z. B. 'en' oder 'ru'
+  wort_en TEXT NOT NULL,            -- englisches Grundwort (aus der Bilderkennung)
+  wort TEXT NOT NULL,               -- Wort in der Zielsprache
+  umschrift TEXT,                   -- lateinische Umschrift (z. B. bei Russisch)
+  uebersetzung_de TEXT,             -- deutsche Bedeutung (mit Artikel, falls vorhanden)
+  beispiel TEXT,                    -- Beispielsatz in der Zielsprache
+  beispiel_de TEXT,                 -- Beispielsatz auf Deutsch
+  box INTEGER NOT NULL DEFAULT 0,   -- Karteikasten-Fach 0-6
+  faellig_am INTEGER NOT NULL,      -- nächste Wiederholung (Unix-Millisekunden)
+  richtig INTEGER NOT NULL DEFAULT 0,
+  falsch INTEGER NOT NULL DEFAULT 0,
+  erstellt_am INTEGER NOT NULL,
+  UNIQUE (sprache, wort_en)
+);
+`;
+
+// Tabelle "VokabelFotos": auf welchen eigenen Fotos ein Wort vorkommt.
+// Über die stabile Asset-ID, damit das Foto später wieder angezeigt werden kann.
+export const CREATE_VOKABEL_FOTOS_TABLE = `
+CREATE TABLE IF NOT EXISTS VokabelFotos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vokabel_id INTEGER NOT NULL REFERENCES Vokabeln(id) ON DELETE CASCADE,
+  foto_id INTEGER NOT NULL REFERENCES Fotos(id),
+  asset_id TEXT NOT NULL,
+  foto_uri TEXT NOT NULL,           -- anzeigbarer Mediathek-Pfad (auf iOS stabil: ph://...)
+  UNIQUE (vokabel_id, asset_id)
+);
+`;
+
+// Tabelle "VokabelAntworten": jede Antwort im Vokabel-Quiz - Grundlage für
+// die Lernserie (Tage in Folge mit mindestens einer Übung).
+export const CREATE_VOKABEL_ANTWORTEN_TABLE = `
+CREATE TABLE IF NOT EXISTS VokabelAntworten (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vokabel_id INTEGER NOT NULL,
+  richtig INTEGER NOT NULL,
+  frage_typ TEXT NOT NULL,          -- 'FOTO_WORT' | 'HOEREN' | 'BEDEUTUNG' | 'LUECKE'
+  datum INTEGER NOT NULL
+);
+`;
+
+// Tabelle "Geschichten": gespeicherte Lerngeschichten aus eigenen Fotos.
+export const CREATE_GESCHICHTEN_TABLE = `
+CREATE TABLE IF NOT EXISTS Geschichten (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sprache TEXT NOT NULL,
+  titel TEXT NOT NULL,
+  inhalt TEXT NOT NULL,             -- JSON: Liste aus { assetId, text, deutsch, umschrift }
+  erstellt_am INTEGER NOT NULL
+);
+`;
