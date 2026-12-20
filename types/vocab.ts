@@ -37,11 +37,13 @@ export interface VocabEntry {
 }
 
 // Ein im aktuellen Foto erkanntes, einem Vokabel-Eintrag zugeordnetes
-// Objekt, mit einer (da die Bilderkennung keine Begrenzungsrahmen liefert:
-// ungefähren) Position für den antippbaren Marker.
+// Objekt, mit seiner echten Position und Größe im Foto (siehe
+// modules/image-classifier, detectObjects) - normalisiert (0-1), Ursprung
+// oben links. x/y bezeichnen den Mittelpunkt der Begrenzung.
 export interface DetectedVocabItem {
   entry: VocabEntry;
-  // Relative Position (0-1) innerhalb des Fotos.
   x: number;
   y: number;
+  width: number;
+  height: number;
 }

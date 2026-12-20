@@ -5,17 +5,17 @@
 // gewünschten Anzahl Fotos folgt ein Multiple-Choice-Quiz zu genau den
 // Vokabeln, die tatsächlich angetippt ("gelernt") wurden.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image as RNImage, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
+import { Image as ExpoImage } from 'expo-image';
 import { AnswerOptions } from '../components/AnswerOptions';
 import { ScoreRing } from '../components/ScoreRing';
 import { VocabCard } from '../components/VocabCard';
 import { CandidatePhoto, listCandidatePhotos, resolvePhotoDetails } from '../services/mediaLibraryService';
 import { classifyPhoto, isJunkLabels, isLikelyScreenshot } from '../services/junkPhotoFilter';
-import { matchVocabItemsFromLabels } from '../services/vocabService';
+import { detectVocabInPhoto } from '../services/vocabService';
 import { VOCAB_ENTRIES } from '../services/vocabDictionary';
 import { shuffle } from '../services/quizService';
 import { upsertPhoto } from '../db/photoRepository';
@@ -30,6 +30,31 @@ type Phase = 'loading' | 'photo' | 'quiz' | 'result';
 interface PhotoState {
   uri: string;
   items: DetectedVocabItem[];
+  // Damit die normalisierten (0-1) Positionen der erkannten Objekte exakt
+  // auf das sichtbare Foto passen, muss der Anzeige-Container genau das
+  // Seitenverhältnis des Originalfotos haben (siehe getPhotoAspectRatio) -
+  // sonst würde contentFit="cover" Teile des Fotos abschneiden, auf die
+  // sich die Positionen eigentlich noch beziehen.
+  aspectRatio: number;
+}
+
+// Vermeidet ein unhandlich hohes/breites Spielfeld bei sehr extremen
+// Seitenverhältnissen (Panoramafotos o. Ä.) - in der Praxis bei normalen
+// Kamerafotos (4:3, 3:4, 16:9, 9:16, 1:1) ohne jede Auswirkung.
+const MIN_PHOTO_ASPECT_RATIO = 0.55;
+const MAX_PHOTO_ASPECT_RATIO = 1.8;
+
+function getPhotoAspectRatio(uri: string): Promise<number> {
+  return new Promise((resolve) => {
+    RNImage.getSize(
+      uri,
+      (width, height) => {
+        const ratio = height > 0 ? width / height : 1;
+        resolve(Math.min(MAX_PHOTO_ASPECT_RATIO, Math.max(MIN_PHOTO_ASPECT_RATIO, ratio)));
+      },
+      () => resolve(1)
+    );
+  });
 }
 
 interface QuizQuestion {
@@ -123,11 +148,14 @@ export function VocabGameScreen({ route, navigation }: Props) {
         const labels = await classifyPhoto(fotoId, details.uri);
         if (isJunkLabels(labels)) continue;
 
-        const items = matchVocabItemsFromLabels(labels);
+        const [items, aspectRatio] = await Promise.all([
+          detectVocabInPhoto(details.uri),
+          getPhotoAspectRatio(details.uri),
+        ]);
         shownCountRef.current += 1;
         if (!isMountedRef.current) return;
         setShownCount(shownCountRef.current);
-        setCurrentPhoto({ uri: details.uri, items });
+        setCurrentPhoto({ uri: details.uri, items, aspectRatio });
         setSelectedItemIndex(null);
         setPhase('photo');
         return;
@@ -252,18 +280,28 @@ export function VocabGameScreen({ route, navigation }: Props) {
               Foto {shownCount} von {photoCount}
             </Text>
 
-            <View style={styles.photoArea}>
-              <Image source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="cover" />
+            <View style={[styles.photoArea, { aspectRatio: currentPhoto.aspectRatio }]}>
+              <ExpoImage source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="contain" />
               {currentPhoto.items.map((item, index) => (
                 <Pressable
                   key={item.entry.key}
-                  style={[styles.marker, { left: `${item.x * 100}%`, top: `${item.y * 100}%` }]}
+                  style={[
+                    styles.objectBox,
+                    {
+                      left: `${(item.x - item.width / 2) * 100}%`,
+                      top: `${(item.y - item.height / 2) * 100}%`,
+                      width: `${item.width * 100}%`,
+                      height: `${item.height * 100}%`,
+                    },
+                  ]}
                   onPress={() => handleSelectMarker(index)}
                   accessibilityRole="button"
                   accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
                   hitSlop={spacing.xs}
                 >
-                  <Ionicons name="help-circle" size={26} color={colors.textOnPrimary} />
+                  <View style={styles.objectBadge}>
+                    <Ionicons name="help-circle" size={18} color={colors.textOnPrimary} />
+                  </View>
                 </Pressable>
               ))}
             </View>
@@ -400,7 +438,6 @@ const styles = StyleSheet.create({
   },
   photoArea: {
     width: '100%',
-    aspectRatio: 1,
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.background,
@@ -409,13 +446,20 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  marker: {
+  objectBox: {
     position: 'absolute',
-    width: 36,
-    height: 36,
-    marginLeft: -18,
-    marginTop: -18,
-    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(124, 92, 255, 0.12)',
+  },
+  objectBadge: {
+    position: 'absolute',
+    top: -14,
+    left: -14,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
