@@ -83,7 +83,7 @@ export const PLACE_VOCAB: VocabEntry[] = [
     en: ['door', 'Please close the door quietly.', 'The door is painted blue.'],
     ru: ['дверь', 'Пожалуйста, закрой дверь тихо.', 'Дверь покрашена в синий цвет.'],
   }),
-  vocab('window', ['window', 'windowsill', 'shutter', 'shutters'], {
+  vocab('window', ['window', 'windowpane', 'windowsill', 'shutter', 'shutters'], {
     de: ['Fenster', 'Durch das Fenster sieht man den ganzen Garten.', 'Sie öffnet das Fenster und lässt frische Luft herein.'],
     en: ['window', 'You can see the whole garden through the window.', 'She opens the window and lets in fresh air.'],
     ru: ['окно', 'Через окно виден весь сад.', 'Она открывает окно и впускает свежий воздух.'],

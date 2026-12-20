@@ -15,13 +15,14 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  # TensorFlow Lite für die beiden mitgelieferten Modelle (Objekterkennung
+  # und Segmentierung) - dieselbe Laufzeit wie auf Android.
+  s.dependency 'TensorFlowLiteSwift', '~> 2.17.0'
 
   s.swift_version  = '5.9'
   s.source_files   = '*.swift'
-  # Apples offizielles, kostenloses YOLOv3Tiny-Objekterkennungsmodell (COCO,
-  # 80 Klassen, Int8-quantisiert) für detectObjects - wird zur Laufzeit per
-  # MLModel.compileModel(at:) kompiliert (siehe ImageClassifierModule.swift),
-  # daher bewusst als rohe .mlmodel-Ressource statt auf Xcodes automatische
-  # Build-Time-Kompilierung angewiesen zu sein.
-  s.resources      = 'YOLOv3TinyInt8LUT.mlmodel'
+  # Kostenlose Modelle von Google (Apache-2.0), siehe ImageClassifierModule.swift:
+  # EfficientDet-Lite2 (Objekterkennung, COCO) und DeepLabV3+ (Segmentierung,
+  # ADE20K).
+  s.resources      = ['efficientdet_lite2.tflite', 'efficientdet_labels.txt', 'ade20k_segmentation.tflite']
 end

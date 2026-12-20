@@ -12,7 +12,7 @@ android {
     versionCode 1
     versionName "0.1.0"
   }
-  // detect.tflite (siehe src/main/assets) wird per AssetManager komplett in
+  // Die .tflite-Modelle (siehe src/main/assets) werden per AssetManager komplett in
   // einen eigenen ByteBuffer eingelesen, nicht per Memory-Mapping - daher
   // nicht zwingend nötig, aber unkompromiert in der APK zu halten spart
   // trotzdem unnötiges Zip-Entpacken beim Laden.

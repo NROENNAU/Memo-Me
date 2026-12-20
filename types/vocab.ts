@@ -59,6 +59,10 @@ export interface VocabRegion {
   y: number;
   width: number;
   height: number;
+  // true: x/y ist schon der beste Punkt auf der Fläche (aus der
+  // Segmentierung) und muss nicht erst innerhalb einer Begrenzung gesucht
+  // werden.
+  isAnchor?: boolean;
 }
 
 // region: null, wenn die Vokabel nur im Gesamtbild erkennbar war - dann gibt

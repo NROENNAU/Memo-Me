@@ -11,8 +11,11 @@ export interface ImageLabel {
 // Gesamtbild erkennbar, eine Position wurde nicht gefunden.
 export interface ImageObjectLabel extends ImageLabel {
   // 'object': echte Begrenzung aus dem Objekterkennungsmodell.
-  // 'scene': Gesamtbild-Klassifikation (ggf. über Bildfenster lokalisiert).
-  source: 'object' | 'scene';
+  // 'segmentation': Fläche aus der Pixel-Segmentierung; x/y liegt garantiert
+  //   auf der Fläche, width/height = Durchmesser des größten Kreises um x/y,
+  //   der noch ganz auf ihr liegt. confidence = Flächenanteil am Foto.
+  // 'scene': Gesamtbild-Klassifikation ohne verlässliche Position.
+  source: 'object' | 'segmentation' | 'scene';
   x: number;
   y: number;
   width: number;

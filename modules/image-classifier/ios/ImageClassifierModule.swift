@@ -2,7 +2,7 @@ import ExpoModulesCore
 import Vision
 import ImageIO
 import CoreGraphics
-import CoreML
+import TensorFlowLite
 
 // Wird geworfen, wenn sich aus der übergebenen URI kein Bild laden lässt
 // (z. B. eine ph://-Referenz statt eines echten Dateipfads).
@@ -18,16 +18,23 @@ internal final class ImageLoadException: Exception {
 // laden zu müssen. Das war der eigentliche Flaschenhals beim Laden einer
 // Quizrunde, gerade bei "Eigene Auswahl" mit ihrem großen Fotopool.
 private let maxThumbnailDimension: CGFloat = 320
-// Für die Objekterkennung (siehe detectObjects) lohnt sich etwas mehr
-// Auflösung, damit kleinere Gegenstände im Foto nicht untergehen.
+// Für die Erkennung in detectObjects lohnt sich etwas mehr Auflösung - die
+// Modelle skalieren ohnehin auf 448 bzw. 512 Pixel.
 private let maxObjectDetectionDimension: CGFloat = 640
-// Höchstens so viele klar abgegrenzte Einzelobjekte (aus dem echten
-// Erkennungsmodell) pro Foto - mehr würden ohnehin unübersichtlich.
-private let maxThingsPerPhoto = 6
+// Höchstens so viele klar abgegrenzte Einzelobjekte pro Foto - die JS-Seite
+// filtert davon nochmals nach Konfidenz.
+private let maxThingsPerPhoto = 10
+// Grobe Vorfilterung direkt nach dem Modell - die eigentliche, strengere
+// Schwelle wendet die JS-Seite an.
+private let thingMinRawConfidence: Float = 0.3
 // Höchstens so viele Szenen-Label-Kandidaten aus der Gesamtbild-
 // Klassifikation - die JS-Seite matcht diese gegen das Vokabular und
 // verwirft den Großteil ohnehin wieder.
 private let maxSceneLabelCandidates = 15
+// Statt einer festen Konfidenzschwelle nutzt Apples Klassifikator je Label
+// eine eigene Precision/Recall-Kurve - eine rohe Konfidenz von 0.4 kann bei
+// "sky" sicher, bei einem anderen Label reiner Zufall sein.
+private let sceneLabelPrecision: Float = 0.8
 
 private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGImage {
   guard let url = URL(string: localUri),
@@ -40,7 +47,7 @@ private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGIm
     kCGImageSourceCreateThumbnailFromImageAlways: true,
     kCGImageSourceThumbnailMaxPixelSize: maxDimension,
     // Wendet die EXIF-Ausrichtung direkt an, damit das Vorschaubild schon
-    // korrekt gedreht ist - wichtig, damit Begrenzungsrahmen später zur
+    // korrekt gedreht ist - wichtig, damit Positionen später zur
     // sichtbaren Bildausrichtung passen.
     kCGImageSourceCreateThumbnailWithTransform: true,
   ]
@@ -53,132 +60,259 @@ private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGIm
   return cgImage
 }
 
-// Sucht die Objekterkennungs-Modelldatei im App-Bundle - entweder schon von
-// Xcode zu .mlmodelc vorkompiliert, oder noch als rohe .mlmodel-Ressource
-// (dann wird weiter unten zur Laufzeit per MLModel.compileModel(at:)
-// kompiliert). Da dieses Modul per CocoaPods eingebunden wird, ist vorab
-// nicht sicher, in welchem Bundle/Format die Ressource am Ende landet -
-// deshalb wird an mehreren plausiblen Stellen gesucht statt sich auf eine
-// einzige Annahme zu verlassen.
-private func locateObjectDetectionModelResource() -> URL? {
-  let fileName = "YOLOv3TinyInt8LUT"
-  var candidateBundles: [Bundle] = [Bundle(for: ImageClassifierModule.self), Bundle.main]
+// Skaliert das Foto auf size x size (gestreckt statt zugeschnitten, damit
+// am Rand nichts verloren geht) und liefert die RGB-Bytes zeilenweise von
+// oben links - das Eingabeformat beider TFLite-Modelle.
+private func rgbBytes(of cgImage: CGImage, size: Int) -> [UInt8]? {
+  var rgba = [UInt8](repeating: 0, count: size * size * 4)
+  let drawn: Bool = rgba.withUnsafeMutableBytes { buffer in
+    guard
+      let context = CGContext(
+        data: buffer.baseAddress,
+        width: size,
+        height: size,
+        bitsPerComponent: 8,
+        bytesPerRow: size * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+      )
+    else { return false }
+    context.interpolationQuality = .high
+    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+    return true
+  }
+  guard drawn else { return nil }
 
+  var rgb = [UInt8](repeating: 0, count: size * size * 3)
+  for pixel in 0..<(size * size) {
+    rgb[pixel * 3] = rgba[pixel * 4]
+    rgb[pixel * 3 + 1] = rgba[pixel * 4 + 1]
+    rgb[pixel * 3 + 2] = rgba[pixel * 4 + 2]
+  }
+  return rgb
+}
+
+// Kopiert statt die Bytes direkt umzudeuten - Data garantiert keine
+// passende Speicherausrichtung für Float.
+private func floatArray(_ data: Data) -> [Float] {
+  var result = [Float](repeating: 0, count: data.count / MemoryLayout<Float>.stride)
+  _ = result.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+  return result
+}
+
+// Sucht eine mitgelieferte Ressource im App-Bundle. Da dieses Modul per
+// CocoaPods eingebunden wird, ist vorab nicht sicher, in welchem Bundle sie
+// am Ende landet - deshalb wird an mehreren plausiblen Stellen gesucht.
+private func locateResource(_ name: String, ext: String) -> URL? {
+  var candidateBundles: [Bundle] = [Bundle(for: ImageClassifierModule.self), Bundle.main]
   if let resourceBundleURL = Bundle(for: ImageClassifierModule.self)
     .url(forResource: "ImageClassifier", withExtension: "bundle"),
     let resourceBundle = Bundle(url: resourceBundleURL)
   {
     candidateBundles.append(resourceBundle)
   }
-
   for bundle in candidateBundles {
-    for ext in ["mlmodelc", "mlmodel"] {
-      if let url = bundle.url(forResource: fileName, withExtension: ext) {
-        return url
-      }
+    if let url = bundle.url(forResource: name, withExtension: ext) {
+      return url
     }
   }
   return nil
 }
 
-private func loadObjectDetectionModel() -> MLModel? {
-  guard let resourceURL = locateObjectDetectionModelResource() else { return nil }
-  do {
-    if resourceURL.pathExtension == "mlmodelc" {
-      return try MLModel(contentsOf: resourceURL)
+// Ein TFLite-Modell, das beim ersten Zugriff einmalig geladen und danach
+// wiederverwendet wird. Ein Interpreter ist nicht threadsicher, daher läuft
+// jeder Aufruf unter einer Sperre.
+private final class TFLiteModel {
+  private let fileName: String
+  private let lock = NSLock()
+  private var interpreter: TensorFlowLite.Interpreter?
+  private var loadAttempted = false
+
+  init(fileName: String) {
+    self.fileName = fileName
+  }
+
+  func run<T>(_ body: (TensorFlowLite.Interpreter) throws -> T) -> T? {
+    lock.lock()
+    defer { lock.unlock() }
+    if !loadAttempted {
+      loadAttempted = true
+      if let url = locateResource(fileName, ext: "tflite") {
+        var options = TensorFlowLite.Interpreter.Options()
+        options.threadCount = 2
+        if let loaded = try? TensorFlowLite.Interpreter(modelPath: url.path, options: options),
+          (try? loaded.allocateTensors()) != nil
+        {
+          interpreter = loaded
+        }
+      }
     }
-    let compiledURL = try MLModel.compileModel(at: resourceURL)
-    return try MLModel(contentsOf: compiledURL)
-  } catch {
-    return nil
+    guard let interpreter = interpreter else { return nil }
+    return try? body(interpreter)
   }
 }
 
-// Wird beim ersten Zugriff einmalig geladen/kompiliert und danach für die
-// Lebensdauer des Prozesses wiederverwendet - globale Swift-Konstanten
-// werden lazy und thread-sicher genau einmal initialisiert.
-private let objectDetectionModel: MLModel? = loadObjectDetectionModel()
+// MARK: - "object": echte Objekterkennung mit Begrenzung
 
-// MARK: - "thing": echte Objekterkennung mit Begrenzung
+// Googles kostenloses EfficientDet-Lite2-Modell (COCO, 80 Klassen,
+// Apache-2.0, ca. 7 MB) mit eingebauter Non-Maximum-Suppression.
+private let objectDetectionModel = TFLiteModel(fileName: "efficientdet_lite2")
+private let objectModelInputSize = 448
 
-// Apples offizielles, kostenloses YOLOv3Tiny-Modell (COCO, 80 Klassen,
-// Int8-quantisiert, ca. 9 MB) - liefert über Vision automatisch fertige
-// VNRecognizedObjectObservation-Ergebnisse (Begrenzung + Label + Konfidenz),
-// weil das Modell eine eingebaute Non-Maximum-Suppression-Stufe mit
-// String-Klassenlabels enthält, die Vision als Objekterkenner erkennt.
+// 90 Zeilen, 0-basiert passend zum Klassenindex des Modells; "???" sind
+// unbenutzte COCO-Plätze.
+private let objectLabels: [String] = {
+  guard let url = locateResource("efficientdet_labels", ext: "txt"),
+    let text = try? String(contentsOf: url, encoding: .utf8)
+  else { return [] }
+  return text.split(separator: "\n", omittingEmptySubsequences: false)
+    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+}()
+
+private func outputTensor(named name: String, fallbackIndex: Int, in interpreter: TensorFlowLite.Interpreter) throws -> TensorFlowLite.Tensor {
+  for index in 0..<interpreter.outputTensorCount {
+    let tensor = try interpreter.output(at: index)
+    if tensor.name == name { return tensor }
+  }
+  return try interpreter.output(at: fallbackIndex)
+}
+
 private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
-  guard let model = objectDetectionModel else { return [] }
+  let labels = objectLabels
+  guard !labels.isEmpty, let rgb = rgbBytes(of: cgImage, size: objectModelInputSize) else { return [] }
 
-  do {
-    let visionModel = try VNCoreMLModel(for: model)
-    let request = VNCoreMLRequest(model: visionModel)
-    // Das Modell ist auf ein quadratisches 416x416-Eingabebild trainiert -
-    // ohne scaleFill würde Vision bei nicht-quadratischen Fotos per
-    // Mittenausschnitt beschneiden und Objekte am Rand verlieren.
-    request.imageCropAndScaleOption = .scaleFill
+  let results: [[String: Any]]? = objectDetectionModel.run { interpreter in
+    try interpreter.copy(Data(rgb), toInputAt: 0)
+    try interpreter.invoke()
 
-    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-    try handler.perform([request])
+    let boxes = floatArray(try outputTensor(named: "StatefulPartitionedCall:3", fallbackIndex: 0, in: interpreter).data)
+    let classes = floatArray(try outputTensor(named: "StatefulPartitionedCall:2", fallbackIndex: 1, in: interpreter).data)
+    let scores = floatArray(try outputTensor(named: "StatefulPartitionedCall:1", fallbackIndex: 2, in: interpreter).data)
+    let count = floatArray(try outputTensor(named: "StatefulPartitionedCall:0", fallbackIndex: 3, in: interpreter).data)
 
-    guard let observations = request.results as? [VNRecognizedObjectObservation] else { return [] }
+    let detectionCount = min(Int(count.first ?? 0), scores.count, classes.count, boxes.count / 4)
+    var things: [[String: Any]] = []
+    for i in 0..<max(detectionCount, 0) {
+      let score = scores[i]
+      guard score >= thingMinRawConfidence else { continue }
+      let classIndex = Int(classes[i])
+      guard classIndex >= 0, classIndex < labels.count else { continue }
+      let label = labels[classIndex]
+      guard !label.isEmpty, label != "???" else { continue }
 
-    let sortedObservations = observations.sorted { lhs, rhs in
-      (lhs.labels.first?.confidence ?? 0) > (rhs.labels.first?.confidence ?? 0)
-    }
+      // [ymin, xmin, ymax, xmax], normalisiert, Ursprung oben links.
+      let yMin = Double(min(max(boxes[i * 4], 0), 1))
+      let xMin = Double(min(max(boxes[i * 4 + 1], 0), 1))
+      let yMax = Double(min(max(boxes[i * 4 + 2], 0), 1))
+      let xMax = Double(min(max(boxes[i * 4 + 3], 0), 1))
+      let width = xMax - xMin
+      let height = yMax - yMin
+      guard width > 0, height > 0 else { continue }
 
-    return sortedObservations.prefix(maxThingsPerPhoto).compactMap { observation -> [String: Any]? in
-      guard let topLabel = observation.labels.first else { return nil }
-      // Vision liefert normalisierte Rechtecke mit Ursprung unten links
-      // (Y wächst nach oben) - die RN-Oberfläche erwartet Ursprung oben
-      // links, daher muss Y gespiegelt werden.
-      let box = observation.boundingBox
-      let topLeftY = 1 - box.origin.y - box.height
-
-      return [
-        "identifier": topLabel.identifier,
-        "confidence": topLabel.confidence,
+      things.append([
+        "identifier": label,
+        "confidence": Double(score),
         "source": "object",
-        "x": box.origin.x + box.width / 2,
-        "y": topLeftY + box.height / 2,
-        "width": box.width,
-        "height": box.height,
-      ]
+        "x": xMin + width / 2,
+        "y": yMin + height / 2,
+        "width": width,
+        "height": height,
+      ])
     }
-  } catch {
-    return []
+    return things
+  }
+
+  return Array(
+    (results ?? [])
+      .sorted { ($0["confidence"] as? Double ?? 0) > ($1["confidence"] as? Double ?? 0) }
+      .prefix(maxThingsPerPhoto)
+  )
+}
+
+// MARK: - "segmentation": pixelgenaue Flächen (Himmel, Meer, Baum, ...)
+
+// Googles kostenloses DeepLabV3+-Modell (MobileNet-EdgeTPUv2, ADE20K,
+// Apache-2.0, ca. 4 MB). Es ordnet jedem Pixel eine von 32 Klassen zu - so
+// sitzt "Himmel" garantiert im Himmel statt irgendwo im Foto.
+private let segmentationModel = TFLiteModel(fileName: "ade20k_segmentation")
+private let segmentationInputSize = 512
+// Die Klassenkarte wird für die Auswertung auf dieses Raster verkleinert.
+private let segmentationGridSize = 64
+// Kleinere Flächen sind zu unsicher bzw. für einen Marker zu klein.
+private let segmentationMinAreaFraction = 0.03
+// Passt um den Markerpunkt kein Kreis mit diesem Radius (in Fotobreiten),
+// ist die Fläche zu schmal für einen Marker (z. B. ein dünner Streifen
+// Himmel am oberen Rand) - das Wort erscheint dann unter dem Foto.
+private let segmentationMinMarkerRadius = 0.04
+
+// Reihenfolge = Klassenindex des Modells (0 = Hintergrund/sonstiges).
+private let segmentationClassNames = [
+  "background", "wall", "building", "sky", "floor", "tree", "ceiling", "road", "bed", "windowpane",
+  "grass", "cabinet", "sidewalk", "person", "earth", "door", "table", "mountain", "plant", "curtain",
+  "chair", "car", "water", "painting", "sofa", "shelf", "house", "sea", "mirror", "rug", "field",
+  "armchair",
+]
+
+// Nur diese Klassen werden ausgewertet, ähnliche zu einer Fläche
+// zusammengefasst. Bewusst weggelassen: Wand, Boden, Decke, Gemälde, Erde
+// und Gehweg (draußen oft verwechselt, z. B. Wand für eine Stadt in der
+// Ferne oder Gemälde für einen Bildschirm) sowie Person und Auto, die die
+// Objekterkennung genauer findet.
+private let segmentationGroups: [[String]] = [
+  ["sky"], ["tree"], ["grass", "field"], ["mountain"], ["water", "sea"], ["road"],
+  ["building", "house"], ["plant"], ["table"], ["chair", "armchair"], ["sofa"], ["bed"],
+  ["curtain"], ["mirror"], ["rug"], ["shelf", "cabinet"], ["door"], ["windowpane"],
+]
+
+private func detectSegments(in cgImage: CGImage) -> [[String: Any]] {
+  guard let rgb = rgbBytes(of: cgImage, size: segmentationInputSize) else { return [] }
+  // Modell erwartet int8: Pixelwert - 128.
+  let input = Data(rgb.map { UInt8(truncatingIfNeeded: Int($0) - 128) })
+
+  let classMap: [Int]? = segmentationModel.run { interpreter in
+    try interpreter.copy(input, toInputAt: 0)
+    try interpreter.invoke()
+    // Ausgabe: Klassenindex je Pixel (512 x 512, als Float).
+    let pixels = floatArray(try interpreter.output(at: 0).data)
+    guard pixels.count == segmentationInputSize * segmentationInputSize else { return [] }
+
+    let step = segmentationInputSize / segmentationGridSize
+    var grid = [Int](repeating: 0, count: segmentationGridSize * segmentationGridSize)
+    for row in 0..<segmentationGridSize {
+      for col in 0..<segmentationGridSize {
+        let pixelRow = row * step + step / 2
+        let pixelCol = col * step + step / 2
+        grid[row * segmentationGridSize + col] = Int(pixels[pixelRow * segmentationInputSize + pixelCol])
+      }
+    }
+    return grid
+  }
+  guard let classMap = classMap, !classMap.isEmpty else { return [] }
+
+  let regions = RegionAnalysis.analyze(
+    classMap: classMap,
+    gridSize: segmentationGridSize,
+    classNames: segmentationClassNames,
+    groups: segmentationGroups,
+    minAreaFraction: segmentationMinAreaFraction
+  )
+
+  return regions.map { region -> [String: Any] in
+    // Fläche zu schmal für einen Marker: ohne Position melden.
+    let size = region.inscribedRadius >= segmentationMinMarkerRadius ? region.inscribedRadius * 2 : 0
+    return [
+      "identifier": region.label,
+      "confidence": region.areaFraction,
+      "source": "segmentation",
+      "x": region.x,
+      "y": region.y,
+      "width": size,
+      "height": size,
+    ]
   }
 }
 
-// MARK: - "scene": Gesamtbild-Klassifikation + Lokalisierung
-
-// Szenen-Labels werden über überlappende Fenster lokalisiert: 4x4 Ausschnitte
-// mit je 40 % Kantenlänge und 20 % Schrittweite decken das Foto vollständig ab.
-private let sceneWindowGridSize = 4
-private let sceneWindowSize: CGFloat = 0.4
-private let sceneWindowStride: CGFloat = 0.2
-// Statt einer festen Konfidenzschwelle nutzt Apples Klassifikator je Label
-// eine eigene Precision/Recall-Kurve (hasMinimumRecall(_:forPrecision:)) -
-// eine rohe Konfidenz von 0.4 kann bei "sky" sicher, bei einem anderen
-// Label reiner Zufall sein. Für das Gesamtbild genügt eine hohe Precision
-// (Vokabel wird dann ggf. nur unter dem Foto angeboten) ...
-private let sceneLabelPrecision: Float = 0.8
-// ... für einen Marker AUF dem Foto muss das Label im jeweiligen Fenster noch
-// sicherer sein - sonst landet z. B. "Himmel" auf Bäumen, nur weil oben im
-// Foto ein schmaler Streifen Himmel zu sehen ist.
-private let sceneWindowPrecision: Float = 0.9
-// Nachbarfenster fließen in die Position ein, wenn sie fast so stark sind wie
-// das beste Fenster - das verfeinert das grobe Fensterraster.
-private let sceneNeighborWeightRatio: Float = 0.7
-
-private func isConfident(_ observation: VNClassificationObservation, precision: Float) -> Bool {
-  observation.hasMinimumRecall(0.01, forPrecision: precision)
-}
-
-private struct SceneWindow {
-  let center: CGPoint
-  // Nur Labels, die in diesem Fenster sicher erkannt wurden.
-  let scores: [String: Float]
-}
+// MARK: - "scene": Gesamtbild-Klassifikation
 
 private func classify(_ cgImage: CGImage) -> [VNClassificationObservation] {
   let request = VNClassifyImageRequest()
@@ -187,106 +321,26 @@ private func classify(_ cgImage: CGImage) -> [VNClassificationObservation] {
   return request.results ?? []
 }
 
-private func classifySceneWindows(of cgImage: CGImage) -> [SceneWindow] {
-  let imageWidth = CGFloat(cgImage.width)
-  let imageHeight = CGFloat(cgImage.height)
-  var windows: [SceneWindow] = []
-
-  for row in 0..<sceneWindowGridSize {
-    for col in 0..<sceneWindowGridSize {
-      let originX = CGFloat(col) * sceneWindowStride
-      let originY = CGFloat(row) * sceneWindowStride
-      let pixelRect = CGRect(
-        x: originX * imageWidth,
-        y: originY * imageHeight,
-        width: sceneWindowSize * imageWidth,
-        height: sceneWindowSize * imageHeight
-      ).integral
-
-      var scores: [String: Float] = [:]
-      if let crop = cgImage.cropping(to: pixelRect) {
-        for observation in classify(crop) where isConfident(observation, precision: sceneWindowPrecision) {
-          scores[observation.identifier] = observation.confidence
-        }
-      }
-      windows.append(
-        SceneWindow(
-          center: CGPoint(x: originX + sceneWindowSize / 2, y: originY + sceneWindowSize / 2),
-          scores: scores
-        )
-      )
-    }
-  }
-  return windows
-}
-
-// Fragt nicht "was ist in diesem Ausschnitt?" (das lieferte früher z. B.
-// "Baum" auf Gesichtern), sondern nur "wo im Foto ist das Label, das das
-// Gesamtbild schon sicher enthält, am stärksten?".
-private func localize(_ identifier: String, in windows: [SceneWindow]) -> CGPoint? {
-  let scores = windows.map { $0.scores[identifier] ?? 0 }
-  guard let bestIndex = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return nil }
-  let bestScore = scores[bestIndex]
-  guard bestScore > 0 else { return nil }
-
-  let bestRow = bestIndex / sceneWindowGridSize
-  let bestCol = bestIndex % sceneWindowGridSize
-  var weightSum: CGFloat = 0
-  var weightedX: CGFloat = 0
-  var weightedY: CGFloat = 0
-
-  for (index, score) in scores.enumerated() {
-    let row = index / sceneWindowGridSize
-    let col = index % sceneWindowGridSize
-    // Nur direkte Nachbarn: zwei getrennte Bereiche (z. B. Palmen links und
-    // rechts) sollen nicht zu einem Punkt in der Mitte dazwischen gemittelt
-    // werden.
-    guard abs(row - bestRow) <= 1, abs(col - bestCol) <= 1,
-      score >= bestScore * sceneNeighborWeightRatio
-    else { continue }
-    let weight = CGFloat(score)
-    weightedX += windows[index].center.x * weight
-    weightedY += windows[index].center.y * weight
-    weightSum += weight
-  }
-
-  return CGPoint(x: weightedX / weightSum, y: weightedY / weightSum)
-}
-
-// Szenenbestandteile ohne harte Kontur (Himmel, Meer, Blumen, Wald, ...)
-// kennt das Objekterkennungsmodell nicht. Sie kommen aus der
-// Gesamtbild-Klassifikation und werden, wo eindeutig möglich, über die
-// Fenster lokalisiert. width/height = 0 bedeutet: keine Position gefunden.
+// Ergänzt Wörter, die weder Objekterkennung noch Segmentierung kennen
+// (Strand, Sonnenuntergang, Blumen, ...). Apple sagt nur, DASS so etwas im
+// Foto ist, nicht WO - daher ohne Position (width/height = 0); die JS-Seite
+// bietet sie unter dem Foto an.
 private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
-  let topLabels = classify(cgImage)
-    .filter { isConfident($0, precision: sceneLabelPrecision) }
+  classify(cgImage)
+    .filter { $0.hasMinimumRecall(0.01, forPrecision: sceneLabelPrecision) }
     .sorted { $0.confidence > $1.confidence }
     .prefix(maxSceneLabelCandidates)
-
-  let windows = topLabels.isEmpty ? [] : classifySceneWindows(of: cgImage)
-
-  return topLabels.map { observation -> [String: Any] in
-    if let point = localize(observation.identifier, in: windows) {
-      return [
+    .map { observation -> [String: Any] in
+      [
         "identifier": observation.identifier,
-        "confidence": observation.confidence,
+        "confidence": Double(observation.confidence),
         "source": "scene",
-        "x": point.x,
-        "y": point.y,
-        "width": sceneWindowSize,
-        "height": sceneWindowSize,
+        "x": 0.5,
+        "y": 0.5,
+        "width": 0,
+        "height": 0,
       ]
     }
-    return [
-      "identifier": observation.identifier,
-      "confidence": observation.confidence,
-      "source": "scene",
-      "x": 0.5,
-      "y": 0.5,
-      "width": 0,
-      "height": 0,
-    ]
-  }
 }
 
 public class ImageClassifierModule: Module {
@@ -308,21 +362,21 @@ public class ImageClassifierModule: Module {
       }
     }
 
-    // Findet mehrere, voneinander verschiedene Dinge im Foto - kombiniert
-    // zwei grundverschiedene Quellen, je nach Art des Treffers:
-    // 1) "thing" - klar abgegrenzte Einzelobjekte (Person, Tier, Fahrzeug,
-    //    Rucksack, Flasche, ...) über ein echtes, mitgeliefertes
-    //    Objekterkennungsmodell. Liefert eine echte, zum Objekt passende
-    //    Begrenzung.
-    // 2) "scene" - Szenenbestandteile ohne harte Kontur (Himmel, Wasser,
-    //    Blumen, Wald, ...) aus der Gesamtbild-Klassifikation, wo möglich
-    //    über Bildfenster lokalisiert (siehe detectSceneLabels).
-    // Objekttreffer stehen zuerst, danach die Szenen-Labels.
+    // Findet mehrere, voneinander verschiedene Dinge im Foto - aus drei
+    // Quellen, alle komplett auf dem Gerät:
+    // 1) "object" - klar abgegrenzte Einzelobjekte (Person, Tier, Rucksack,
+    //    Flasche, ...) mit echter Begrenzung (EfficientDet-Lite2).
+    // 2) "segmentation" - Flächen (Himmel, Meer, Baum, Berg, Tisch, ...) mit
+    //    einem Markerpunkt garantiert auf der Fläche (DeepLabV3+, ADE20K).
+    // 3) "scene" - weitere Wörter aus Apples Gesamtbild-Klassifikation, ohne
+    //    Position.
+    // Reihenfolge: Objekte, Flächen, Szenen.
     AsyncFunction("detectObjects") { (localUri: String) -> [[String: Any]] in
       let cgImage = try loadCGImage(localUri: localUri, maxDimension: maxObjectDetectionDimension)
 
       var results: [[String: Any]] = []
       results.append(contentsOf: detectThings(in: cgImage))
+      results.append(contentsOf: detectSegments(in: cgImage))
       results.append(contentsOf: detectSceneLabels(in: cgImage))
       return results
     }

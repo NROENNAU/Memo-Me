@@ -1,17 +1,17 @@
 // Erkennt Vokabeln in einem Foto für das Vokabel-Lernspiel und bestimmt, wo
 // ihre Marker sitzen. Die native Erkennung (siehe modules/image-classifier,
 // detectObjects) liefert zuerst echte Objekttreffer mit Begrenzung, danach
-// Szenen-Labels (Himmel, Blumen, ...), die - wo eindeutig möglich - über
-// Bildfenster lokalisiert wurden. Treffer ohne Position (width/height = 0)
-// werden unter dem Foto statt darauf angeboten.
+// Flächen aus der Segmentierung (Himmel, Meer, Baum, ...) mit einem Punkt
+// garantiert auf der Fläche, zuletzt Szenen-Labels ohne Position. Treffer
+// ohne Position werden unter dem Foto statt darauf angeboten.
 import { detectObjects } from '../modules/image-classifier/src';
 import { matchVocabEntry } from './vocabDictionary';
 import { DetectedVocabItem, PlacedVocabItem, VocabRegion } from '../types/vocab';
 
-// Das Objekterkennungsmodell liefert unterhalb dieser Schwelle zu oft
-// Fehltreffer (z. B. "Koffer" für einen Rucksack). Szenen-Labels filtert
-// bereits die native Seite, hier daher keine zweite, rohe Schwelle.
-const MIN_OBJECT_CONFIDENCE = 0.6;
+// Das Objekterkennungsmodell (EfficientDet-Lite2) liefert unterhalb dieser
+// Schwelle zu oft Fehltreffer. Flächen und Szenen-Labels filtert bereits die
+// native Seite, hier daher keine zweite, rohe Schwelle.
+const MIN_OBJECT_CONFIDENCE = 0.5;
 // Mehr Marker würden ein normales Foto schnell unübersichtlich machen.
 const MAX_MARKERS_PER_PHOTO = 6;
 const MAX_CHIPS_PER_PHOTO = 6;
@@ -49,17 +49,24 @@ export async function detectVocabInPhoto(
   for (const { object, entry } of matches) {
     if (seenKeys.has(entry.key)) continue;
 
-    // Szenen-Labels bekommen nur dann einen Marker, wenn ihre Position aus
-    // einer echten Pixel-Segmentierung stammt ("segmentation"). Die alte
-    // Fenster-Schätzung (source "scene") lag zu oft daneben - z. B. "Meer"
-    // auf dem Land -, solche Wörter erscheinen daher unter dem Foto.
+    // Szenen-Labels ("scene") haben nie eine verlässliche Position - ältere
+    // App-Versionen schätzten sie über Bildfenster, das lag zu oft daneben
+    // (z. B. "Meer" auf dem Land). Solche Wörter erscheinen unter dem Foto.
+    // Flächen aus der Segmentierung ohne Position (zu schmal für einen
+    // Marker) ebenso.
     const hasReliablePosition =
       object.source !== 'scene' && object.width > 0 && object.height > 0;
     if (hasReliablePosition) {
       if (positioned.length >= MAX_MARKERS_PER_PHOTO) continue;
       positioned.push({
         entry,
-        region: { x: object.x, y: object.y, width: object.width, height: object.height },
+        region: {
+          x: object.x,
+          y: object.y,
+          width: object.width,
+          height: object.height,
+          isAnchor: object.source === 'segmentation',
+        },
       });
     } else {
       if (unpositioned.length >= MAX_CHIPS_PER_PHOTO) continue;
@@ -153,7 +160,10 @@ export function placeVocabMarkers(items: DetectedVocabItem[], aspectRatio: numbe
     const region = item.region;
     if (!region) return { entry: item.entry, marker: null };
 
-    const offsets = SURFACE_KEYS.has(item.entry.key) ? SURFACE_OFFSETS : DEFAULT_OFFSETS;
+    // Ein Punkt aus der Segmentierung liegt schon auf der Fläche selbst (auch
+    // beim Tisch auf der Tischplatte, nicht auf der Vase darauf).
+    const offsets =
+      SURFACE_KEYS.has(item.entry.key) && !region.isAnchor ? SURFACE_OFFSETS : DEFAULT_OFFSETS;
     const candidates = offsets.map(([dx, dy]) => ({
       x: clamp(region.x + dx * region.width),
       y: clamp(region.y + dy * region.height),
