@@ -221,6 +221,7 @@ private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any
         mapOf(
           "identifier" to label,
           "confidence" to score,
+          "source" to "object",
           "x" to (xMin + width / 2f),
           "y" to (yMin + height / 2f),
           "width" to width,
@@ -242,12 +243,13 @@ private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any
 private const val SCENE_WINDOW_GRID_SIZE = 4
 private const val SCENE_WINDOW_SIZE = 0.4f
 private const val SCENE_WINDOW_STRIDE = 0.2f
-// Nur Labels, die die JS-Seite überhaupt verwenden würde, lohnen die
-// Lokalisierung (gleiche Schwelle wie MIN_CONFIDENCE in vocabService).
-private const val MIN_SCENE_LABEL_CONFIDENCE = 0.3f
-// Erreicht kein Fenster diese Konfidenz, ist das Label nur im Gesamtbild
-// erkennbar - dann lieber keine Position als eine geratene.
-private const val MIN_LOCALIZED_WINDOW_CONFIDENCE = 0.35f
+// ML Kit bietet keine Precision/Recall-Kurven je Label wie Apple - daher
+// feste, bewusst strenge Schwellen. Gesamtbild: ML Kits eigene
+// Standardschwelle (DEFAULT_OPTIONS, 0.5) ...
+// ... für einen Marker AUF dem Foto muss das Label im Fenster deutlich
+// sicherer sein - sonst landet z. B. "Himmel" auf Bäumen, nur weil oben im
+// Foto ein schmaler Streifen Himmel zu sehen ist.
+private const val MIN_LOCALIZED_WINDOW_CONFIDENCE = 0.7f
 // Nachbarfenster fließen in die Position ein, wenn sie fast so stark sind wie
 // das beste Fenster - das verfeinert das grobe Fensterraster.
 private const val SCENE_NEIGHBOR_WEIGHT_RATIO = 0.7f
@@ -328,7 +330,7 @@ private fun detectSceneLabels(bitmap: Bitmap): List<Map<String, Any>> {
     .sortedByDescending { it.confidence }
     .take(MAX_SCENE_LABEL_CANDIDATES)
 
-  val windows = if (topLabels.any { it.confidence >= MIN_SCENE_LABEL_CONFIDENCE }) {
+  val windows = if (topLabels.isNotEmpty()) {
     val windowLabeler = ImageLabeling.getClient(
       ImageLabelerOptions.Builder().setConfidenceThreshold(SCENE_WINDOW_LABEL_THRESHOLD).build()
     )
@@ -338,11 +340,12 @@ private fun detectSceneLabels(bitmap: Bitmap): List<Map<String, Any>> {
   }
 
   return topLabels.map { label ->
-    val point = if (label.confidence >= MIN_SCENE_LABEL_CONFIDENCE) localize(label.text, windows) else null
+    val point = localize(label.text, windows)
     if (point != null) {
       mapOf(
         "identifier" to label.text,
         "confidence" to label.confidence,
+        "source" to "scene",
         "x" to point.first,
         "y" to point.second,
         "width" to SCENE_WINDOW_SIZE,
@@ -352,6 +355,7 @@ private fun detectSceneLabels(bitmap: Bitmap): List<Map<String, Any>> {
       mapOf(
         "identifier" to label.text,
         "confidence" to label.confidence,
+        "source" to "scene",
         "x" to 0.5f,
         "y" to 0.5f,
         "width" to 0f,

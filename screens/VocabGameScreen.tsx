@@ -5,7 +5,17 @@
 // gewünschten Anzahl Fotos folgt ein Multiple-Choice-Quiz zu genau den
 // Vokabeln, die tatsächlich angetippt ("gelernt") wurden.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image as RNImage, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image as RNImage,
+  LayoutAnimation,
+  LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -57,6 +67,12 @@ function getPhotoAspectRatio(uri: string): Promise<number> {
   });
 }
 
+// Größtes Rechteck im gegebenen Seitenverhältnis, das in den freien Platz passt.
+function fitPhoto(aspectRatio: number, maxWidth: number, maxHeight: number) {
+  const width = Math.min(maxWidth, maxHeight * aspectRatio);
+  return { width, height: width / aspectRatio };
+}
+
 interface QuizQuestion {
   entry: VocabEntry;
   targetLanguage: LanguageCode;
@@ -94,7 +110,10 @@ export function VocabGameScreen({ route, navigation }: Props) {
   const candidateIndexRef = useRef(0);
   const shownCountRef = useRef(0);
   const encounteredRef = useRef<Map<string, VocabEntry>>(new Map());
-  const photoScrollRef = useRef<ScrollView>(null);
+  const shownThisRoundRef = useRef<Set<string>>(new Set());
+  // Freier Platz für das Foto zwischen Kopfzeile und Karte/Weiter-Button -
+  // das Foto wird so eingepasst, dass nie gescrollt werden muss.
+  const [photoStageSize, setPhotoStageSize] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -103,12 +122,14 @@ export function VocabGameScreen({ route, navigation }: Props) {
     };
   }, []);
 
-  useEffect(() => {
-    photoScrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [currentPhoto?.uri]);
+  function handlePhotoStageLayout(event: LayoutChangeEvent) {
+    const { width, height } = event.nativeEvent.layout;
+    setPhotoStageSize({ width, height });
+  }
 
-  function scrollToVocabCard() {
-    requestAnimationFrame(() => photoScrollRef.current?.scrollToEnd({ animated: true }));
+  function selectItem(index: number | null) {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSelectedItemIndex(index);
   }
 
   function startQuiz() {
@@ -132,9 +153,11 @@ export function VocabGameScreen({ route, navigation }: Props) {
       .slice(0, MAX_QUIZ_QUESTIONS)
       .map(({ entry, targetLanguage }) => {
         const correctOption = entry.translations[targetLanguage].word;
-        const distractorPool = VOCAB_ENTRIES.filter((candidate) => candidate.key !== entry.key).map(
-          (candidate) => candidate.translations[targetLanguage].word
-        );
+        // Verschiedene Einträge können dasselbe Wort tragen - als Ablenker
+        // darf weder die richtige Antwort noch ein Wort doppelt auftauchen.
+        const distractorPool = Array.from(
+          new Set(VOCAB_ENTRIES.map((candidate) => candidate.translations[targetLanguage].word))
+        ).filter((word) => word !== correctOption);
         const options = shuffle([correctOption, ...shuffle(distractorPool).slice(0, 3)]);
         return { entry, targetLanguage, options, correctOption };
       });
@@ -159,13 +182,14 @@ export function VocabGameScreen({ route, navigation }: Props) {
         if (isJunkLabels(labels)) continue;
 
         const [detectedItems, aspectRatio] = await Promise.all([
-          detectVocabInPhoto(details.uri),
+          detectVocabInPhoto(details.uri, shownThisRoundRef.current),
           getPhotoAspectRatio(details.uri),
         ]);
         // Ein Foto ohne erkannte Vokabel bringt in dieser Runde nichts - statt
         // es leer anzuzeigen, wird einfach das nächste Kandidatenfoto versucht.
         if (detectedItems.length === 0) continue;
         const items = placeVocabMarkers(detectedItems, aspectRatio);
+        for (const item of items) shownThisRoundRef.current.add(item.entry.key);
 
         shownCountRef.current += 1;
         if (!isMountedRef.current) return;
@@ -198,6 +222,7 @@ export function VocabGameScreen({ route, navigation }: Props) {
     shownCountRef.current = 0;
     candidateIndexRef.current = 0;
     encounteredRef.current = new Map();
+    shownThisRoundRef.current = new Set();
 
     listCandidatePhotos(source, photoCount * CANDIDATE_OVERSAMPLE_FACTOR)
       .then((candidates) => {
@@ -220,12 +245,11 @@ export function VocabGameScreen({ route, navigation }: Props) {
   }, [source, photoCount, gameKey, advanceToNextPhoto]);
 
   function handleSelectMarker(index: number) {
-    setSelectedItemIndex(index);
+    selectItem(index);
     const item = currentPhoto?.items[index];
     if (item) {
       encounteredRef.current.set(item.entry.key, item.entry);
     }
-    scrollToVocabCard();
   }
 
   function handleSelectQuizAnswer(option: string) {
@@ -289,79 +313,88 @@ export function VocabGameScreen({ route, navigation }: Props) {
 
       {isPhotoPhase && currentPhoto && (
         <>
-          <ScrollView
-            ref={photoScrollRef}
-            style={styles.photoScroll}
-            contentContainerStyle={styles.photoScrollContent}
-          >
-            <View style={[styles.photoArea, { aspectRatio: currentPhoto.aspectRatio }]}>
-              <ExpoImage source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="contain" />
-              {currentPhoto.items.map((item, index) => {
-                if (!item.marker) return null;
-                const isSelected = index === selectedItemIndex;
-                return (
-                  <Pressable
-                    key={item.entry.key}
-                    style={[
-                      styles.vocabMarker,
-                      isSelected && styles.vocabMarkerSelected,
-                      { left: `${item.marker.x * 100}%`, top: `${item.marker.y * 100}%` },
-                    ]}
-                    onPress={() => handleSelectMarker(index)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
-                    hitSlop={spacing.sm}
-                  >
-                    <Ionicons
-                      name="language-outline"
-                      size={18}
-                      color={isSelected ? colors.primary : colors.textOnPrimary}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {currentPhoto.items.some((item) => !item.marker) && (
-              <View style={styles.sceneChipRow}>
+          <View style={styles.photoStage} onLayout={handlePhotoStageLayout}>
+            {photoStageSize && (
+              <View
+                style={[
+                  styles.photoArea,
+                  fitPhoto(currentPhoto.aspectRatio, photoStageSize.width, photoStageSize.height),
+                ]}
+              >
+                <ExpoImage source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="contain" />
                 {currentPhoto.items.map((item, index) => {
-                  if (item.marker) return null;
+                  if (!item.marker) return null;
                   const isSelected = index === selectedItemIndex;
                   return (
                     <Pressable
                       key={item.entry.key}
-                      style={[styles.sceneChip, isSelected && styles.sceneChipSelected]}
+                      style={[
+                        styles.vocabMarker,
+                        isSelected && styles.vocabMarkerSelected,
+                        { left: `${item.marker.x * 100}%`, top: `${item.marker.y * 100}%` },
+                      ]}
                       onPress={() => handleSelectMarker(index)}
                       accessibilityRole="button"
                       accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
+                      hitSlop={spacing.sm}
                     >
-                      <Ionicons name="language-outline" size={14} color={colors.primary} />
-                      <Text style={styles.sceneChipText}>{item.entry.translations[homeLanguage].word}</Text>
+                      <Ionicons
+                        name="language-outline"
+                        size={17}
+                        color={isSelected ? colors.primary : '#FFFFFF'}
+                      />
                     </Pressable>
                   );
                 })}
               </View>
             )}
+          </View>
 
-            {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
-              <View style={styles.cardPanel} onLayout={scrollToVocabCard}>
-                <Pressable
-                  style={styles.cardClose}
-                  onPress={() => setSelectedItemIndex(null)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Schließen"
-                  hitSlop={spacing.sm}
-                >
-                  <Ionicons name="close" size={18} color={colors.textSecondary} />
-                </Pressable>
-                <VocabCard
-                  entry={currentPhoto.items[selectedItemIndex].entry}
-                  homeLanguage={homeLanguage}
-                  targetLanguages={targetLanguages}
-                />
-              </View>
-            )}
-          </ScrollView>
+          {currentPhoto.items.some((item) => !item.marker) && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.sceneChipScroll}
+              contentContainerStyle={styles.sceneChipRow}
+            >
+              {currentPhoto.items.map((item, index) => {
+                if (item.marker) return null;
+                const isSelected = index === selectedItemIndex;
+                return (
+                  <Pressable
+                    key={item.entry.key}
+                    style={[styles.sceneChip, isSelected && styles.sceneChipSelected]}
+                    onPress={() => handleSelectMarker(index)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
+                  >
+                    <Ionicons name="language-outline" size={14} color={colors.primary} />
+                    <Text style={styles.sceneChipText}>{item.entry.translations[homeLanguage].word}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+
+          {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
+            <View style={styles.cardPanel}>
+              <Pressable
+                style={styles.cardClose}
+                onPress={() => selectItem(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Schließen"
+                hitSlop={spacing.sm}
+              >
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
+              </Pressable>
+              <VocabCard
+                key={currentPhoto.items[selectedItemIndex].entry.key}
+                entry={currentPhoto.items[selectedItemIndex].entry}
+                homeLanguage={homeLanguage}
+                targetLanguages={targetLanguages}
+              />
+            </View>
+          )}
 
           <View style={styles.footer}>
             <Pressable
@@ -480,13 +513,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
   },
-  photoScroll: {
+  photoStage: {
     flex: 1,
-  },
-  photoScrollContent: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
-    gap: spacing.md,
+    marginHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: spacing.lg,
@@ -499,7 +530,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   photoArea: {
-    width: '100%',
     borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.background,
@@ -508,32 +538,36 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  // Nur Umriss + Zeichen, damit das Foto darunter sichtbar bleibt. Der
+  // Schatten und der Hauch von Abdunklung halten den weißen Ring auch auf
+  // hellem Untergrund (Sand, Himmel, Schnee) erkennbar.
   vocabMarker: {
     position: 'absolute',
-    width: 36,
-    height: 36,
-    marginLeft: -18,
-    marginTop: -18,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    marginLeft: -17,
+    marginTop: -17,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary,
+    backgroundColor: 'rgba(0, 0, 0, 0.12)',
     borderWidth: 2,
-    borderColor: colors.surface,
+    borderColor: '#FFFFFF',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.45,
+    shadowRadius: 3,
   },
   vocabMarkerSelected: {
-    backgroundColor: colors.surface,
+    backgroundColor: '#FFFFFF',
     borderColor: colors.primary,
   },
+  sceneChipScroll: {
+    flexGrow: 0,
+    marginTop: spacing.sm,
+  },
   sceneChipRow: {
-    width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    paddingHorizontal: spacing.lg,
     gap: spacing.sm,
   },
   sceneChip: {
@@ -557,13 +591,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   cardPanel: {
-    width: '100%',
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.sm,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    padding: spacing.lg,
-    paddingTop: spacing.xl,
+    padding: spacing.md,
+    paddingRight: spacing.xl,
   },
   cardClose: {
     position: 'absolute',

@@ -10,6 +10,9 @@ export interface ImageLabel {
 // (x/y = Mittelpunkt). width/height = 0 bedeutet: Label ist nur im
 // Gesamtbild erkennbar, eine Position wurde nicht gefunden.
 export interface ImageObjectLabel extends ImageLabel {
+  // 'object': echte Begrenzung aus dem Objekterkennungsmodell.
+  // 'scene': Gesamtbild-Klassifikation (ggf. über Bildfenster lokalisiert).
+  source: 'object' | 'scene';
   x: number;
   y: number;
   width: number;

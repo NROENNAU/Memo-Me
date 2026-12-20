@@ -32,11 +32,12 @@ export function ttsLocale(code: LanguageCode): string {
   return TTS_LOCALES[code];
 }
 
-// Wort + ein Beispielsatz, der das Wort im Kontext zeigt - in einer
-// bestimmten Sprache.
+// Wort + Beispielsätze, die das Wort im Kontext zeigen - in einer bestimmten
+// Sprache. Die Beispielsätze sind über alle Sprachen eines Eintrags parallel:
+// examples[i] ist in jeder Sprache derselbe Satz.
 export interface VocabTranslation {
   word: string;
-  example: string;
+  examples: string[];
 }
 
 // Ein Vokabel-Eintrag: dieselbe Sache, benannt in jeder unterstützten

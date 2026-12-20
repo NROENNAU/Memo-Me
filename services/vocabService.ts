@@ -8,14 +8,21 @@ import { detectObjects } from '../modules/image-classifier/src';
 import { matchVocabEntry } from './vocabDictionary';
 import { DetectedVocabItem, PlacedVocabItem, VocabRegion } from '../types/vocab';
 
-// Etwas großzügigere Schwelle als beim Belege-Filter, aber immer noch streng
-// genug, um offensichtliche Fehltreffer auszusortieren.
-const MIN_CONFIDENCE = 0.3;
+// Das kleine Objekterkennungsmodell liefert unterhalb dieser Schwelle zu oft
+// Fehltreffer. Szenen-Labels filtert bereits die native Seite (auf iOS über
+// Apples Precision-Kurve je Label), hier daher keine zweite, rohe Schwelle.
+const MIN_OBJECT_CONFIDENCE = 0.45;
 // Mehr Marker würden ein normales Foto schnell unübersichtlich machen.
 const MAX_MARKERS_PER_PHOTO = 6;
 const MAX_CHIPS_PER_PHOTO = 6;
 
-export async function detectVocabInPhoto(localUri: string): Promise<DetectedVocabItem[]> {
+// shownThisRound: Vokabeln, die in dieser Runde schon auf einem früheren Foto
+// vorkamen - sie rücken nach hinten, damit bei begrenzten Plätzen neue Wörter
+// zum Zug kommen statt auf jedem Foto wieder "Person".
+export async function detectVocabInPhoto(
+  localUri: string,
+  shownThisRound: ReadonlySet<string> = new Set()
+): Promise<DetectedVocabItem[]> {
   let objects: Awaited<ReturnType<typeof detectObjects>> = [];
   try {
     objects = await detectObjects(localUri);
@@ -24,14 +31,23 @@ export async function detectVocabInPhoto(localUri: string): Promise<DetectedVoca
     return [];
   }
 
+  const matches = objects.flatMap((object) => {
+    if (object.source === 'object' && object.confidence < MIN_OBJECT_CONFIDENCE) return [];
+    const entry = matchVocabEntry(object.identifier);
+    return entry ? [{ object, entry }] : [];
+  });
+  // Array.prototype.sort ist stabil: innerhalb beider Gruppen bleibt die
+  // native Reihenfolge (Objekte vor Szenen, jeweils nach Konfidenz) erhalten.
+  matches.sort(
+    (a, b) => Number(shownThisRound.has(a.entry.key)) - Number(shownThisRound.has(b.entry.key))
+  );
+
   const seenKeys = new Set<string>();
   const positioned: DetectedVocabItem[] = [];
   const unpositioned: DetectedVocabItem[] = [];
 
-  for (const object of objects) {
-    if (object.confidence < MIN_CONFIDENCE) continue;
-    const entry = matchVocabEntry(object.identifier);
-    if (!entry || seenKeys.has(entry.key)) continue;
+  for (const { object, entry } of matches) {
+    if (seenKeys.has(entry.key)) continue;
 
     if (object.width > 0 && object.height > 0) {
       if (positioned.length >= MAX_MARKERS_PER_PHOTO) continue;

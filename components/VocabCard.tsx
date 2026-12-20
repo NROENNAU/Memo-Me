@@ -1,8 +1,8 @@
 // Zeigt einen Vokabel-Eintrag an: das Wort in der Hauptsprache mit
-// Beispielsatz, darunter je Ziel-Sprache die Übersetzung mit eigenem
-// Beispielsatz. Wird sowohl beim Antippen eines Markers im Vokabel-Lernspiel
-// als auch (optional) als Auflösung im Abschluss-Quiz verwendet.
-import React from 'react';
+// Beispielsatz, darunter je Ziel-Sprache die Übersetzung mit demselben
+// Beispielsatz in dieser Sprache. Jeder Eintrag hat mehrere Beispielsätze -
+// beim Öffnen wird zufällig einer gewählt, weitere lassen sich durchblättern.
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Speech from 'expo-speech';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,25 +15,52 @@ interface VocabCardProps {
   targetLanguages: LanguageCode[];
 }
 
-function speak(word: string, language: LanguageCode) {
-  // Vorherige Ausgabe abbrechen, damit sich bei schnellem Antippen
-  // mehrerer Wörter nichts überlappt.
+function speak(text: string, language: LanguageCode) {
+  // Vorherige Ausgabe abbrechen, damit sich bei schnellem Antippen nichts
+  // überlappt.
   Speech.stop();
-  Speech.speak(word, { language: ttsLocale(language) });
+  Speech.speak(text, { language: ttsLocale(language) });
+}
+
+function randomIndex(length: number): number {
+  return Math.floor(Math.random() * length);
 }
 
 export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardProps) {
   const home = entry.translations[homeLanguage];
+  const exampleCount = home.examples.length;
+  // Neuer Zufallssatz pro Eintrag: der Aufrufer setzt key={entry.key}, damit
+  // die Karte beim Wechsel der Vokabel neu startet.
+  const [exampleIndex, setExampleIndex] = useState(() => randomIndex(exampleCount));
+
+  function showNextExample() {
+    setExampleIndex((index) => (index + 1) % exampleCount);
+  }
 
   return (
     <View style={styles.container}>
       <View style={styles.homeBlock}>
-        <Text style={styles.homeWord}>{home.word}</Text>
-        <Text style={styles.example}>{home.example}</Text>
+        <View style={styles.homeHeader}>
+          <Text style={styles.homeWord}>{home.word}</Text>
+          {exampleCount > 1 && (
+            <Pressable
+              style={styles.nextExampleButton}
+              onPress={showNextExample}
+              accessibilityRole="button"
+              accessibilityLabel="Anderen Beispielsatz zeigen"
+              hitSlop={spacing.sm}
+            >
+              <Ionicons name="shuffle" size={14} color={colors.primary} />
+              <Text style={styles.nextExampleText}>Anderer Satz</Text>
+            </Pressable>
+          )}
+        </View>
+        <Text style={styles.example}>{home.examples[exampleIndex]}</Text>
       </View>
 
       {targetLanguages.map((language) => {
         const translation = entry.translations[language];
+        const example = translation.examples[exampleIndex];
         return (
           <View key={language} style={styles.targetBlock}>
             <View style={styles.targetHeader}>
@@ -49,7 +76,13 @@ export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardPro
                 <Ionicons name="volume-high-outline" size={18} color={colors.primary} />
               </Pressable>
             </View>
-            <Text style={styles.example}>{translation.example}</Text>
+            <Pressable
+              onPress={() => speak(example, language)}
+              accessibilityRole="button"
+              accessibilityLabel={`Beispielsatz auf ${languageLabel(language)} vorlesen`}
+            >
+              <Text style={styles.example}>{example}</Text>
+            </Pressable>
           </View>
         );
       })}
@@ -59,15 +92,30 @@ export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardPro
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   homeBlock: {
     gap: spacing.xs / 2,
   },
+  homeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
   homeWord: {
     ...typography.title,
-    fontSize: 26,
+    fontSize: 22,
     color: colors.textPrimary,
+  },
+  nextExampleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs / 2,
+  },
+  nextExampleText: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: '600',
   },
   targetBlock: {
     gap: spacing.xs / 2,
@@ -94,12 +142,13 @@ const styles = StyleSheet.create({
   },
   targetWord: {
     ...typography.heading,
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
     color: colors.primary,
   },
   example: {
     ...typography.body,
+    fontSize: 15,
     color: colors.textSecondary,
     fontStyle: 'italic',
   },

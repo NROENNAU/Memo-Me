@@ -137,6 +137,7 @@ private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
       return [
         "identifier": topLabel.identifier,
         "confidence": topLabel.confidence,
+        "source": "object",
         "x": box.origin.x + box.width / 2,
         "y": topLeftY + box.height / 2,
         "width": box.width,
@@ -155,18 +156,27 @@ private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
 private let sceneWindowGridSize = 4
 private let sceneWindowSize: CGFloat = 0.4
 private let sceneWindowStride: CGFloat = 0.2
-// Nur Labels, die die JS-Seite überhaupt verwenden würde, lohnen die
-// Lokalisierung (gleiche Schwelle wie MIN_CONFIDENCE in vocabService).
-private let minSceneLabelConfidence: Float = 0.3
-// Erreicht kein Fenster diese Konfidenz, ist das Label nur im Gesamtbild
-// erkennbar - dann lieber keine Position als eine geratene.
-private let minLocalizedWindowConfidence: Float = 0.35
+// Statt einer festen Konfidenzschwelle nutzt Apples Klassifikator je Label
+// eine eigene Precision/Recall-Kurve (hasMinimumRecall(_:forPrecision:)) -
+// eine rohe Konfidenz von 0.4 kann bei "sky" sicher, bei einem anderen
+// Label reiner Zufall sein. Für das Gesamtbild genügt eine hohe Precision
+// (Vokabel wird dann ggf. nur unter dem Foto angeboten) ...
+private let sceneLabelPrecision: Float = 0.8
+// ... für einen Marker AUF dem Foto muss das Label im jeweiligen Fenster noch
+// sicherer sein - sonst landet z. B. "Himmel" auf Bäumen, nur weil oben im
+// Foto ein schmaler Streifen Himmel zu sehen ist.
+private let sceneWindowPrecision: Float = 0.9
 // Nachbarfenster fließen in die Position ein, wenn sie fast so stark sind wie
 // das beste Fenster - das verfeinert das grobe Fensterraster.
 private let sceneNeighborWeightRatio: Float = 0.7
 
+private func isConfident(_ observation: VNClassificationObservation, precision: Float) -> Bool {
+  observation.hasMinimumRecall(0.01, forPrecision: precision)
+}
+
 private struct SceneWindow {
   let center: CGPoint
+  // Nur Labels, die in diesem Fenster sicher erkannt wurden.
   let scores: [String: Float]
 }
 
@@ -195,7 +205,7 @@ private func classifySceneWindows(of cgImage: CGImage) -> [SceneWindow] {
 
       var scores: [String: Float] = [:]
       if let crop = cgImage.cropping(to: pixelRect) {
-        for observation in classify(crop) {
+        for observation in classify(crop) where isConfident(observation, precision: sceneWindowPrecision) {
           scores[observation.identifier] = observation.confidence
         }
       }
@@ -217,7 +227,7 @@ private func localize(_ identifier: String, in windows: [SceneWindow]) -> CGPoin
   let scores = windows.map { $0.scores[identifier] ?? 0 }
   guard let bestIndex = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return nil }
   let bestScore = scores[bestIndex]
-  guard bestScore >= minLocalizedWindowConfidence else { return nil }
+  guard bestScore > 0 else { return nil }
 
   let bestRow = bestIndex / sceneWindowGridSize
   let bestCol = bestIndex % sceneWindowGridSize
@@ -249,20 +259,18 @@ private func localize(_ identifier: String, in windows: [SceneWindow]) -> CGPoin
 // Fenster lokalisiert. width/height = 0 bedeutet: keine Position gefunden.
 private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
   let topLabels = classify(cgImage)
+    .filter { isConfident($0, precision: sceneLabelPrecision) }
     .sorted { $0.confidence > $1.confidence }
     .prefix(maxSceneLabelCandidates)
 
-  let windows =
-    topLabels.contains { $0.confidence >= minSceneLabelConfidence }
-    ? classifySceneWindows(of: cgImage) : []
+  let windows = topLabels.isEmpty ? [] : classifySceneWindows(of: cgImage)
 
   return topLabels.map { observation -> [String: Any] in
-    if observation.confidence >= minSceneLabelConfidence,
-      let point = localize(observation.identifier, in: windows)
-    {
+    if let point = localize(observation.identifier, in: windows) {
       return [
         "identifier": observation.identifier,
         "confidence": observation.confidence,
+        "source": "scene",
         "x": point.x,
         "y": point.y,
         "width": sceneWindowSize,
@@ -272,6 +280,7 @@ private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
     return [
       "identifier": observation.identifier,
       "confidence": observation.confidence,
+      "source": "scene",
       "x": 0.5,
       "y": 0.5,
       "width": 0,
