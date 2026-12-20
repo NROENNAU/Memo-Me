@@ -2,6 +2,7 @@ import ExpoModulesCore
 import Vision
 import ImageIO
 import CoreGraphics
+import CoreML
 
 // Wird geworfen, wenn sich aus der übergebenen URI kein Bild laden lässt
 // (z. B. eine ph://-Referenz statt eines echten Dateipfads).
@@ -18,22 +19,15 @@ internal final class ImageLoadException: Exception {
 // Quizrunde, gerade bei "Eigene Auswahl" mit ihrem großen Fotopool.
 private let maxThumbnailDimension: CGFloat = 320
 // Für die Objekterkennung (siehe detectObjects) lohnt sich etwas mehr
-// Auflösung, damit kleinere Gegenstände im Bild nicht untergehen und sich
-// nach dem Zuschneiden auf die erkannte Begrenzung noch sauber klassifizieren
-// lassen.
+// Auflösung, damit kleinere Gegenstände im Foto nicht untergehen.
 private let maxObjectDetectionDimension: CGFloat = 640
-// Höchstens so viele auffällige Einzelobjekte (Personen, Tiere, Fahrzeuge, ...)
-// über die Salienz-Erkennung - die liefert meist nur ein bis zwei wirklich
-// abgegrenzte Objekte, mehr braucht es hier nicht.
-private let maxSalientObjects = 2
-// Festes Raster über das ganze Bild (Spalten x Zeilen), damit auch große
-// Szenenbestandteile erfasst werden, die die Salienz-Erkennung ignoriert,
-// weil sie kein abgegrenztes "Objekt" sind (Himmel, Wasser, Berge, Wald, ...).
-private let gridColumns = 2
-private let gridRows = 2
-// Obergrenze für die Gesamtzahl zurückgegebener Treffer (Salienz + Raster,
-// vor Deduplizierung/Vokabel-Zuordnung auf der JS-Seite).
-private let maxDetectedObjects = 6
+// Höchstens so viele klar abgegrenzte Einzelobjekte (aus dem echten
+// Erkennungsmodell) pro Foto - mehr würden ohnehin unübersichtlich.
+private let maxThingsPerPhoto = 6
+// Höchstens so viele Szenen-Label-Kandidaten aus der Gesamtbild-
+// Klassifikation - die JS-Seite matcht diese gegen das Vokabular und
+// verwirft den Großteil ohnehin wieder.
+private let maxSceneLabelCandidates = 15
 
 private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGImage {
   guard let url = URL(string: localUri),
@@ -59,6 +53,127 @@ private func loadCGImage(localUri: String, maxDimension: CGFloat) throws -> CGIm
   return cgImage
 }
 
+// Sucht die Objekterkennungs-Modelldatei im App-Bundle - entweder schon von
+// Xcode zu .mlmodelc vorkompiliert, oder noch als rohe .mlmodel-Ressource
+// (dann wird weiter unten zur Laufzeit per MLModel.compileModel(at:)
+// kompiliert). Da dieses Modul per CocoaPods eingebunden wird, ist vorab
+// nicht sicher, in welchem Bundle/Format die Ressource am Ende landet -
+// deshalb wird an mehreren plausiblen Stellen gesucht statt sich auf eine
+// einzige Annahme zu verlassen.
+private func locateObjectDetectionModelResource() -> URL? {
+  let fileName = "YOLOv3TinyInt8LUT"
+  var candidateBundles: [Bundle] = [Bundle(for: ImageClassifierModule.self), Bundle.main]
+
+  if let resourceBundleURL = Bundle(for: ImageClassifierModule.self)
+    .url(forResource: "ImageClassifier", withExtension: "bundle"),
+    let resourceBundle = Bundle(url: resourceBundleURL)
+  {
+    candidateBundles.append(resourceBundle)
+  }
+
+  for bundle in candidateBundles {
+    for ext in ["mlmodelc", "mlmodel"] {
+      if let url = bundle.url(forResource: fileName, withExtension: ext) {
+        return url
+      }
+    }
+  }
+  return nil
+}
+
+private func loadObjectDetectionModel() -> MLModel? {
+  guard let resourceURL = locateObjectDetectionModelResource() else { return nil }
+  do {
+    if resourceURL.pathExtension == "mlmodelc" {
+      return try MLModel(contentsOf: resourceURL)
+    }
+    let compiledURL = try MLModel.compileModel(at: resourceURL)
+    return try MLModel(contentsOf: compiledURL)
+  } catch {
+    return nil
+  }
+}
+
+// Wird beim ersten Zugriff einmalig geladen/kompiliert und danach für die
+// Lebensdauer des Prozesses wiederverwendet - globale Swift-Konstanten
+// werden lazy und thread-sicher genau einmal initialisiert.
+private let objectDetectionModel: MLModel? = loadObjectDetectionModel()
+
+// MARK: - "thing": echte Objekterkennung mit Begrenzung
+
+// Apples offizielles, kostenloses YOLOv3Tiny-Modell (COCO, 80 Klassen,
+// Int8-quantisiert, ca. 9 MB) - liefert über Vision automatisch fertige
+// VNRecognizedObjectObservation-Ergebnisse (Begrenzung + Label + Konfidenz),
+// weil das Modell eine eingebaute Non-Maximum-Suppression-Stufe mit
+// String-Klassenlabels enthält, die Vision als Objekterkenner erkennt.
+private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
+  guard let model = objectDetectionModel else { return [] }
+
+  do {
+    let visionModel = try VNCoreMLModel(for: model)
+    let request = VNCoreMLRequest(model: visionModel)
+    // Das Modell ist auf ein quadratisches 416x416-Eingabebild trainiert -
+    // ohne scaleFill würde Vision bei nicht-quadratischen Fotos per
+    // Mittenausschnitt beschneiden und Objekte am Rand verlieren.
+    request.imageCropAndScaleOption = .scaleFill
+
+    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+    try handler.perform([request])
+
+    guard let observations = request.results as? [VNRecognizedObjectObservation] else { return [] }
+
+    let sortedObservations = observations.sorted { lhs, rhs in
+      (lhs.labels.first?.confidence ?? 0) > (rhs.labels.first?.confidence ?? 0)
+    }
+
+    return sortedObservations.prefix(maxThingsPerPhoto).compactMap { observation -> [String: Any]? in
+      guard let topLabel = observation.labels.first else { return nil }
+      // Vision liefert normalisierte Rechtecke mit Ursprung unten links
+      // (Y wächst nach oben) - die RN-Oberfläche erwartet Ursprung oben
+      // links, daher muss Y gespiegelt werden.
+      let box = observation.boundingBox
+      let topLeftY = 1 - box.origin.y - box.height
+
+      return [
+        "identifier": topLabel.identifier,
+        "confidence": topLabel.confidence,
+        "x": box.origin.x + box.width / 2,
+        "y": topLeftY + box.height / 2,
+        "width": box.width,
+        "height": box.height,
+      ]
+    }
+  } catch {
+    return []
+  }
+}
+
+// MARK: - "scene": Gesamtbild-Klassifikation für Szenenbestandteile
+
+// Große Szenenbestandteile ohne harte Kontur (Himmel, Meer, Berge, Wald,
+// ...) kann kein Objekterkennungsmodell sinnvoll als "Objekt mit
+// Begrenzung" liefern - dafür wird stattdessen ganz normal das gesamte
+// Foto klassifiziert (wie classifyImage) und mehrere Top-Labels
+// zurückgegeben, statt eine Position vorzutäuschen, die es so nicht gibt.
+// x/y/width/height sind hier reine Platzhalter und werden auf der
+// JS-Seite für diese Art Treffer ignoriert.
+private func detectSceneLabels(in cgImage: CGImage) -> [[String: Any]] {
+  let request = VNClassifyImageRequest()
+  let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+  try? handler.perform([request])
+
+  return (request.results ?? []).prefix(maxSceneLabelCandidates).map { observation in
+    [
+      "identifier": observation.identifier,
+      "confidence": observation.confidence,
+      "x": 0.5,
+      "y": 0.5,
+      "width": 0,
+      "height": 0,
+    ]
+  }
+}
+
 public class ImageClassifierModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ImageClassifier")
@@ -78,111 +193,25 @@ public class ImageClassifierModule: Module {
       }
     }
 
-    // Findet mehrere, voneinander verschiedene Dinge im Foto und ordnet
-    // jedem eine eigene Position zu - kombiniert zwei Quellen:
-    // 1) Apples modell-freie Salienz-Erkennung ("was sticht im Bild
-    //    heraus") für klar abgegrenzte Einzelobjekte (Person, Tier, Auto, ...).
-    //    Sie erkennt aber kaum je Szenenbestandteile wie Himmel oder Wasser,
-    //    da die nicht als "Objekt" gelten.
-    // 2) Ein festes Raster über das ganze Bild, das genau solche großen
-    //    Szenenbestandteile einfängt, indem jede Rasterzelle einzeln
-    //    klassifiziert wird.
-    // Für beide gilt: der jeweilige Bildausschnitt wird einzeln über
-    // VNClassifyImageRequest klassifiziert, wie bei classifyImage - nur dass
-    // sich so, anders als bei einer Klassifikation des gesamten Fotos, ein
-    // Marker direkt auf die zugehörige Bildstelle setzen lässt. Koordinaten
-    // werden normalisiert (0-1) mit Ursprung oben links zurückgegeben, wie in
-    // der RN-Oberfläche üblich (Vision selbst nutzt für Begrenzungsrahmen
-    // intern unten links).
+    // Findet mehrere, voneinander verschiedene Dinge im Foto - kombiniert
+    // zwei grundverschiedene Quellen, je nach Art des Treffers:
+    // 1) "thing" - klar abgegrenzte Einzelobjekte (Person, Tier, Fahrzeug,
+    //    Rucksack, Flasche, ...) über ein echtes, mitgeliefertes
+    //    Objekterkennungsmodell. Liefert eine echte, zum Objekt passende
+    //    Begrenzung.
+    // 2) "scene" - große Szenenbestandteile ohne harte Kontur (Himmel,
+    //    Wasser, Berge, Wald, ...), für die es bewusst keine erfundene
+    //    Position gibt (siehe detectSceneLabels).
+    // Die Unterscheidung "thing" vs. "scene" trifft erst das Vokabular auf
+    // der JS-Seite (jeder Eintrag trägt dort selbst sein `kind`) - hier
+    // werden einfach beide Quellen zusammen zurückgegeben.
     AsyncFunction("detectObjects") { (localUri: String) -> [[String: Any]] in
       let cgImage = try loadCGImage(localUri: localUri, maxDimension: maxObjectDetectionDimension)
-      let imageWidth = CGFloat(cgImage.width)
-      let imageHeight = CGFloat(cgImage.height)
-      guard imageWidth > 0, imageHeight > 0 else { return [] }
-
-      // Klassifiziert einen normalisierten Bildausschnitt (Ursprung oben
-      // links, wie in der RN-Oberfläche) und liefert dessen Top-Label.
-      func classifyNormalizedRegion(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat)
-        -> (identifier: String, confidence: Float)?
-      {
-        let cropRect = CGRect(
-          x: x * imageWidth,
-          y: y * imageHeight,
-          width: width * imageWidth,
-          height: height * imageHeight
-        ).integral.intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
-
-        guard cropRect.width > 1, cropRect.height > 1,
-          let croppedImage = cgImage.cropping(to: cropRect)
-        else {
-          return nil
-        }
-
-        let classifyRequest = VNClassifyImageRequest()
-        let classifyHandler = VNImageRequestHandler(cgImage: croppedImage, options: [:])
-        try? classifyHandler.perform([classifyRequest])
-
-        guard let topLabel = classifyRequest.results?.first else { return nil }
-        return (topLabel.identifier, topLabel.confidence)
-      }
 
       var results: [[String: Any]] = []
-
-      // 1) Salienz-Erkennung für klar abgegrenzte Einzelobjekte.
-      let saliencyRequest = VNGenerateObjectnessBasedSaliencyImageRequest()
-      let saliencyHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-      try? saliencyHandler.perform([saliencyRequest])
-
-      if let salientObjects = saliencyRequest.results?.first?.salientObjects {
-        for boundingBoxObservation in salientObjects.prefix(maxSalientObjects) {
-          // Vision liefert normalisierte Rechtecke mit Ursprung unten links
-          // (Y wächst nach oben) - für das Zuschneiden des CGImage (Ursprung
-          // oben links, Y wächst nach unten) muss Y gespiegelt werden.
-          let box = boundingBoxObservation.boundingBox
-          let topLeftY = 1 - box.origin.y - box.height
-
-          guard
-            let (identifier, confidence) = classifyNormalizedRegion(
-              x: box.origin.x, y: topLeftY, width: box.width, height: box.height)
-          else { continue }
-
-          results.append([
-            "identifier": identifier,
-            "confidence": confidence,
-            "x": box.origin.x + box.width / 2,
-            "y": topLeftY + box.height / 2,
-            "width": box.width,
-            "height": box.height,
-          ])
-        }
-      }
-
-      // 2) Festes Raster für Szenenbestandteile, die die Salienz-Erkennung
-      // übergeht.
-      let tileWidth: CGFloat = 1.0 / CGFloat(gridColumns)
-      let tileHeight: CGFloat = 1.0 / CGFloat(gridRows)
-      for row in 0..<gridRows {
-        for column in 0..<gridColumns {
-          let originX = CGFloat(column) * tileWidth
-          let originY = CGFloat(row) * tileHeight
-
-          guard
-            let (identifier, confidence) = classifyNormalizedRegion(
-              x: originX, y: originY, width: tileWidth, height: tileHeight)
-          else { continue }
-
-          results.append([
-            "identifier": identifier,
-            "confidence": confidence,
-            "x": originX + tileWidth / 2,
-            "y": originY + tileHeight / 2,
-            "width": tileWidth,
-            "height": tileHeight,
-          ])
-        }
-      }
-
-      return Array(results.prefix(maxDetectedObjects))
+      results.append(contentsOf: detectThings(in: cgImage))
+      results.append(contentsOf: detectSceneLabels(in: cgImage))
+      return results
     }
   }
 }

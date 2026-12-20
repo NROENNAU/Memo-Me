@@ -18,4 +18,10 @@ Pod::Spec.new do |s|
 
   s.swift_version  = '5.9'
   s.source_files   = '*.swift'
+  # Apples offizielles, kostenloses YOLOv3Tiny-Objekterkennungsmodell (COCO,
+  # 80 Klassen, Int8-quantisiert) für detectObjects - wird zur Laufzeit per
+  # MLModel.compileModel(at:) kompiliert (siehe ImageClassifierModule.swift),
+  # daher bewusst als rohe .mlmodel-Ressource statt auf Xcodes automatische
+  # Build-Time-Kompilierung angewiesen zu sein.
+  s.resources      = 'YOLOv3TinyInt8LUT.mlmodel'
 end

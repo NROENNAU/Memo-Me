@@ -9,12 +9,13 @@ import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
-import com.google.mlkit.vision.objects.ObjectDetection
-import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.Promise
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.tensorflow.lite.Interpreter
 
 // Die Bilderkennung braucht kein hochauflösendes Foto - ein kleines
 // Vorschaubild reicht für die Klassifikation. Fotos in voller Auflösung zu
@@ -22,22 +23,23 @@ import expo.modules.kotlin.Promise
 // gerade bei "Eigene Auswahl" mit ihrem großen Fotopool.
 private const val MAX_THUMBNAIL_DIMENSION = 320
 // Für die Objekterkennung (siehe detectObjects) lohnt sich etwas mehr
-// Auflösung, damit kleinere Gegenstände im Bild nicht untergehen und sich
-// nach dem Zuschneiden auf die erkannte Begrenzung noch sauber klassifizieren
-// lassen.
+// Auflösung, damit kleinere Gegenstände im Foto nicht untergehen.
 private const val MAX_OBJECT_DETECTION_DIMENSION = 640
-// Höchstens so viele Einzelobjekte über ML Kits Objekterkennung - die
-// erkennt klar abgegrenzte Gegenstände (Personen, Möbel, Fahrzeuge, ...),
-// aber kaum je Szenenbestandteile wie Himmel oder Wasser.
-private const val MAX_DETECTED_OBJECTS = 2
-// Festes Raster über das ganze Bild (Spalten x Zeilen), damit auch große
-// Szenenbestandteile erfasst werden, die die Objekterkennung übergeht, weil
-// sie kein abgegrenztes "Objekt" sind (Himmel, Wasser, Berge, Wald, ...).
-private const val GRID_COLUMNS = 2
-private const val GRID_ROWS = 2
-// Obergrenze für die Gesamtzahl zurückgegebener Treffer (Objekterkennung +
-// Raster, vor Deduplizierung/Vokabel-Zuordnung auf der JS-Seite).
-private const val MAX_TOTAL_RESULTS = 6
+// Eingabegröße des Objekterkennungsmodells (fest, siehe detect.tflite).
+private const val THING_MODEL_INPUT_SIZE = 300
+// Höchstens so viele Detektionen liefert das Modell pro Aufruf (fest im
+// Modell einprogrammiert, siehe TFLite_Detection_PostProcess).
+private const val THING_MODEL_MAX_DETECTIONS = 10
+// Grobe Vorfilterung direkt nach dem Modell - die eigentliche, strengere
+// Schwelle wendet die JS-Seite an.
+private const val THING_MIN_RAW_CONFIDENCE = 0.3f
+// Höchstens so viele klar abgegrenzte Einzelobjekte pro Foto - mehr würden
+// ohnehin unübersichtlich.
+private const val MAX_THINGS_PER_PHOTO = 6
+// Höchstens so viele Szenen-Label-Kandidaten aus der Gesamtbild-
+// Klassifikation - die JS-Seite matcht diese gegen das Vokabular und
+// verwirft den Großteil ohnehin wieder.
+private const val MAX_SCENE_LABEL_CANDIDATES = 15
 
 // Dekodiert nur ein heruntergesampeltes Bitmap statt der vollen Auflösung -
 // deutlich schneller und speicherschonender, da BitmapFactory die
@@ -97,6 +99,139 @@ private fun loadBitmap(context: Context, localUri: String, maxDimension: Int): B
   return rotateBitmapIfNeeded(sampled, rotationDegreesFromExif(context, uri))
 }
 
+// MARK: - "thing": echte Objekterkennung mit Begrenzung
+
+// Googles/TensorFlows offizielles, kostenloses COCO-SSD-MobileNetV1-Modell
+// (quantisiert, 90 Klassen inkl. ein paar reservierter Platzhalter, ca.
+// 4 MB) - wird einmalig aus den App-Assets geladen und danach für die
+// Lebensdauer des Prozesses wiederverwendet.
+private object ObjectDetectionModel {
+  private const val MODEL_ASSET = "detect.tflite"
+  private const val LABELMAP_ASSET = "labelmap.txt"
+  private val lock = Any()
+
+  @Volatile private var interpreter: Interpreter? = null
+  @Volatile private var interpreterLoadAttempted = false
+  @Volatile private var labels: List<String>? = null
+
+  private fun loadAssetBuffer(context: Context, assetName: String): ByteBuffer {
+    val bytes = context.assets.open(assetName).use { it.readBytes() }
+    val buffer = ByteBuffer.allocateDirect(bytes.size)
+    buffer.order(ByteOrder.nativeOrder())
+    buffer.put(bytes)
+    buffer.rewind()
+    return buffer
+  }
+
+  fun interpreterFor(context: Context): Interpreter? {
+    interpreter?.let { return it }
+    synchronized(lock) {
+      interpreter?.let { return it }
+      if (interpreterLoadAttempted) return null
+      interpreterLoadAttempted = true
+      return try {
+        val modelBuffer = loadAssetBuffer(context, MODEL_ASSET)
+        Interpreter(modelBuffer).also { interpreter = it }
+      } catch (error: Exception) {
+        null
+      }
+    }
+  }
+
+  fun labelsFor(context: Context): List<String>? {
+    labels?.let { return it }
+    synchronized(lock) {
+      labels?.let { return it }
+      return try {
+        context.assets.open(LABELMAP_ASSET).bufferedReader().readLines().also { labels = it }
+      } catch (error: Exception) {
+        null
+      }
+    }
+  }
+}
+
+private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any>> {
+  val interpreter = ObjectDetectionModel.interpreterFor(context) ?: return emptyList()
+  val labels = ObjectDetectionModel.labelsFor(context) ?: return emptyList()
+
+  // Modell erwartet ein quadratisches 300x300-Eingabebild - bewusst per
+  // direktem Strecken statt Zuschneiden, damit kein Bildinhalt an den
+  // Rändern verloren geht (entspricht .scaleFill auf iOS).
+  val resized = Bitmap.createScaledBitmap(
+    bitmap, THING_MODEL_INPUT_SIZE, THING_MODEL_INPUT_SIZE, true
+  )
+
+  val inputBuffer = ByteBuffer.allocateDirect(THING_MODEL_INPUT_SIZE * THING_MODEL_INPUT_SIZE * 3)
+  inputBuffer.order(ByteOrder.nativeOrder())
+  val pixels = IntArray(THING_MODEL_INPUT_SIZE * THING_MODEL_INPUT_SIZE)
+  resized.getPixels(
+    pixels, 0, THING_MODEL_INPUT_SIZE, 0, 0, THING_MODEL_INPUT_SIZE, THING_MODEL_INPUT_SIZE
+  )
+  for (pixel in pixels) {
+    inputBuffer.put(((pixel shr 16) and 0xFF).toByte())
+    inputBuffer.put(((pixel shr 8) and 0xFF).toByte())
+    inputBuffer.put((pixel and 0xFF).toByte())
+  }
+  inputBuffer.rewind()
+  if (resized !== bitmap) resized.recycle()
+
+  val outputLocations = Array(1) { Array(THING_MODEL_MAX_DETECTIONS) { FloatArray(4) } }
+  val outputClasses = Array(1) { FloatArray(THING_MODEL_MAX_DETECTIONS) }
+  val outputScores = Array(1) { FloatArray(THING_MODEL_MAX_DETECTIONS) }
+  val numDetections = FloatArray(1)
+  val outputs = mutableMapOf<Int, Any>(
+    0 to outputLocations,
+    1 to outputClasses,
+    2 to outputScores,
+    3 to numDetections
+  )
+
+  return try {
+    interpreter.runForMultipleInputsOutputs(arrayOf<Any>(inputBuffer), outputs)
+
+    val detectionCount = numDetections[0].toInt().coerceIn(0, THING_MODEL_MAX_DETECTIONS)
+    val results = mutableListOf<Map<String, Any>>()
+
+    for (i in 0 until detectionCount) {
+      val score = outputScores[0][i]
+      if (score < THING_MIN_RAW_CONFIDENCE) continue
+
+      // labelmap.txt ist 1-indexiert mit einem führenden "???"-Platzhalter
+      // (Hintergrund) in Zeile 1 - der vom Modell gelieferte Klassenindex
+      // ist 0-basiert und bezieht sich auf die Zeilen danach.
+      val labelIndex = outputClasses[0][i].toInt() + 1
+      val label = labels.getOrNull(labelIndex)?.takeIf { it != "???" } ?: continue
+
+      // Modell-Konvention: [ymin, xmin, ymax, xmax], normalisiert 0-1,
+      // Ursprung oben links (entspricht schon der RN-Konvention).
+      val box = outputLocations[0][i]
+      val yMin = box[0].coerceIn(0f, 1f)
+      val xMin = box[1].coerceIn(0f, 1f)
+      val yMax = box[2].coerceIn(0f, 1f)
+      val xMax = box[3].coerceIn(0f, 1f)
+      val width = (xMax - xMin).coerceAtLeast(0f)
+      val height = (yMax - yMin).coerceAtLeast(0f)
+      if (width <= 0f || height <= 0f) continue
+
+      results.add(
+        mapOf(
+          "identifier" to label,
+          "confidence" to score,
+          "x" to (xMin + width / 2f),
+          "y" to (yMin + height / 2f),
+          "width" to width,
+          "height" to height
+        )
+      )
+    }
+
+    results.sortedByDescending { it["confidence"] as Float }.take(MAX_THINGS_PER_PHOTO)
+  } catch (error: Exception) {
+    emptyList()
+  }
+}
+
 class ImageClassifierModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ImageClassifier")
@@ -127,23 +262,19 @@ class ImageClassifierModule : Module() {
         }
     }
 
-    // Findet mehrere, voneinander verschiedene Dinge im Foto und ordnet jedem
-    // eine eigene Position zu - kombiniert zwei Quellen:
-    // 1) Google ML Kits eingebaute, modell-freie Objekterkennung (liefert nur
-    //    Begrenzungsrahmen, keine konkrete Bezeichnung) für klar abgegrenzte
-    //    Einzelobjekte (Person, Möbel, Fahrzeug, ...). Erkennt aber kaum je
-    //    Szenenbestandteile wie Himmel oder Wasser, da die nicht als
-    //    "Objekt" gelten.
-    // 2) Ein festes Raster über das ganze Bild, das genau solche großen
-    //    Szenenbestandteile einfängt, indem jede Rasterzelle einzeln
-    //    klassifiziert wird.
-    // Für beide gilt: der jeweilige Bildausschnitt wird einzeln über
-    // dieselbe Bildklassifikation wie classifyImage klassifiziert - nur
-    // dass sich so, anders als bei einer Klassifikation des gesamten Fotos,
-    // ein Marker direkt auf die zugehörige Bildstelle setzen lässt.
-    // Koordinaten werden normalisiert (0-1) mit Ursprung oben links
-    // zurückgegeben (entspricht bereits der Bitmap-Konvention, anders als
-    // bei Apple Vision auf iOS).
+    // Findet mehrere, voneinander verschiedene Dinge im Foto - kombiniert
+    // zwei grundverschiedene Quellen, je nach Art des Treffers:
+    // 1) "thing" - klar abgegrenzte Einzelobjekte (Person, Tier, Fahrzeug,
+    //    Rucksack, Flasche, ...) über ein echtes, mitgeliefertes
+    //    Objekterkennungsmodell (TensorFlows COCO-SSD-MobileNetV1).
+    //    Liefert eine echte, zum Objekt passende Begrenzung.
+    // 2) "scene" - große Szenenbestandteile ohne harte Kontur (Himmel,
+    //    Wasser, Berge, Wald, ...), für die es bewusst keine erfundene
+    //    Position gibt - stattdessen mehrere Top-Labels der normalen
+    //    Gesamtbild-Klassifikation (wie classifyImage).
+    // Die Unterscheidung "thing" vs. "scene" trifft erst das Vokabular auf
+    // der JS-Seite (jeder Eintrag trägt dort selbst sein `kind`) - hier
+    // werden einfach beide Quellen zusammen zurückgegeben.
     AsyncFunction("detectObjects") { localUri: String, promise: Promise ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
@@ -154,104 +285,32 @@ class ImageClassifierModule : Module() {
         return@AsyncFunction
       }
 
-      if (bitmap.width <= 0 || bitmap.height <= 0) {
-        promise.resolve(emptyList<Map<String, Any>>())
-        return@AsyncFunction
+      val thingResults = try {
+        detectThings(context, bitmap)
+      } catch (error: Exception) {
+        emptyList()
       }
 
       val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
-      val combinedResults = mutableListOf<Map<String, Any>>()
-      // Zwei unabhängige Phasen (Objekterkennung, Raster) - erst wenn beide
-      // fertig sind, wird die Promise mit dem gemeinsamen Ergebnis aufgelöst.
-      var pendingPhases = 2
-
-      fun finishPhaseIfAllDone() {
-        pendingPhases -= 1
-        if (pendingPhases == 0) {
-          promise.resolve(combinedResults.take(MAX_TOTAL_RESULTS))
-        }
-      }
-
-      // Schneidet den angegebenen Bereich aus, klassifiziert ihn und ruft
-      // onDone mit dem Ergebnis (oder null bei Fehler/keinem Label) auf.
-      fun classifyCrop(left: Int, top: Int, width: Int, height: Int, onDone: (Map<String, Any>?) -> Unit) {
-        val safeLeft = left.coerceIn(0, bitmap.width - 1)
-        val safeTop = top.coerceIn(0, bitmap.height - 1)
-        val safeWidth = width.coerceIn(1, bitmap.width - safeLeft)
-        val safeHeight = height.coerceIn(1, bitmap.height - safeTop)
-
-        val cropped = try {
-          Bitmap.createBitmap(bitmap, safeLeft, safeTop, safeWidth, safeHeight)
-        } catch (error: Exception) {
-          null
-        }
-
-        if (cropped == null) {
-          onDone(null)
-          return
-        }
-
-        labeler.process(InputImage.fromBitmap(cropped, 0))
-          .addOnSuccessListener { labels ->
-            val topLabel = labels.firstOrNull()
-            if (topLabel == null) {
-              onDone(null)
-            } else {
-              onDone(
-                mapOf(
-                  "identifier" to topLabel.text,
-                  "confidence" to topLabel.confidence,
-                  "x" to ((safeLeft + safeWidth / 2f) / bitmap.width),
-                  "y" to ((safeTop + safeHeight / 2f) / bitmap.height),
-                  "width" to (safeWidth.toFloat() / bitmap.width),
-                  "height" to (safeHeight.toFloat() / bitmap.height)
-                )
-              )
-            }
+      labeler.process(InputImage.fromBitmap(bitmap, 0))
+        .addOnSuccessListener { labels ->
+          val sceneResults = labels.take(MAX_SCENE_LABEL_CANDIDATES).map { label ->
+            mapOf(
+              "identifier" to label.text,
+              "confidence" to label.confidence,
+              "x" to 0.5f,
+              "y" to 0.5f,
+              "width" to 0f,
+              "height" to 0f
+            )
           }
-          .addOnFailureListener { onDone(null) }
-      }
-
-      // 1) ML Kits Objekterkennung für klar abgegrenzte Einzelobjekte.
-      val detectorOptions = ObjectDetectorOptions.Builder()
-        .setDetectorMode(ObjectDetectorOptions.SINGLE_IMAGE_MODE)
-        .enableMultipleObjects()
-        .build()
-      val detector = ObjectDetection.getClient(detectorOptions)
-
-      detector.process(InputImage.fromBitmap(bitmap, 0))
-        .addOnSuccessListener { detectedObjects ->
-          val candidates = detectedObjects.take(MAX_DETECTED_OBJECTS)
-          if (candidates.isEmpty()) {
-            finishPhaseIfAllDone()
-            return@addOnSuccessListener
-          }
-
-          var remaining = candidates.size
-          candidates.forEach { detectedObject ->
-            val box = detectedObject.boundingBox
-            classifyCrop(box.left, box.top, box.width(), box.height()) { result ->
-              if (result != null) combinedResults.add(result)
-              remaining -= 1
-              if (remaining == 0) finishPhaseIfAllDone()
-            }
-          }
+          promise.resolve(thingResults + sceneResults)
         }
-        .addOnFailureListener { finishPhaseIfAllDone() }
-
-      // 2) Festes Raster für Szenenbestandteile, die die Objekterkennung übergeht.
-      val tileWidth = (bitmap.width / GRID_COLUMNS).coerceAtLeast(1)
-      val tileHeight = (bitmap.height / GRID_ROWS).coerceAtLeast(1)
-      var tileRemaining = GRID_COLUMNS * GRID_ROWS
-      for (row in 0 until GRID_ROWS) {
-        for (column in 0 until GRID_COLUMNS) {
-          classifyCrop(column * tileWidth, row * tileHeight, tileWidth, tileHeight) { result ->
-            if (result != null) combinedResults.add(result)
-            tileRemaining -= 1
-            if (tileRemaining == 0) finishPhaseIfAllDone()
-          }
+        .addOnFailureListener {
+          // Szenen-Labels sind nur eine Ergänzung - wenn sie fehlschlagen,
+          // trotzdem die echten Objekttreffer zurückgeben.
+          promise.resolve(thingResults)
         }
-      }
     }
   }
 }

@@ -1,14 +1,27 @@
 // Festes, mit der App ausgeliefertes Vokabel-Wörterbuch für das
 // Vokabel-Lernspiel: keine Übersetzungs-API, keine laufenden Kosten, keine
-// Internetverbindung nötig. Deckt bewusst gängige Alltagsgegenstände ab, die
-// die on-device Bildklassifikation (siehe modules/image-classifier) zuverlässig
-// erkennt - exotischere Dinge erkennt weder Apples Vision-Framework noch
-// Google ML Kit in ihrer eingebauten, kostenlosen Variante gut genug.
+// Internetverbindung nötig.
+//
+// Jeder Eintrag ist entweder:
+// - kind: 'thing' - ein klar abgegrenzter Gegenstand, den das echte
+//   Objekterkennungsmodell (siehe modules/image-classifier, detectObjects -
+//   Apples YOLOv3Tiny auf iOS, TensorFlows COCO-SSD-MobileNetV1 auf
+//   Android) mit einer tatsächlichen Begrenzung erkennen kann. Die meisten
+//   thing-Einträge und ihre Aliase entsprechen bewusst genau den 80
+//   COCO-Klassen dieser beiden Modelle (auf Englisch teils leicht
+//   unterschiedlich benannt, z. B. "aeroplane" bei Apple vs. "airplane" bei
+//   TensorFlow - deshalb stehen bei Abweichungen beide Schreibweisen als
+//   Alias).
+// - kind: 'scene' - ein großer Szenenbestandteil ohne harte Kontur (Himmel,
+//   Meer, Wald, ...) oder ein Alltagsbegriff, den kein Objekterkennungsmodell
+//   kennt. Kommt nur über die Gesamtbild-Klassifikation (wie classifyImage)
+//   herein und bekommt bewusst keine Position zugeordnet.
 import { VocabEntry } from '../types/vocab';
 
 export const VOCAB_ENTRIES: VocabEntry[] = [
   {
     key: 'person',
+    kind: 'thing',
     aliases: ['person', 'human', 'human face', 'face', 'man', 'woman', 'portrait', 'people'],
     translations: {
       de: { word: 'Person', example: 'Die Person lächelt in die Kamera.' },
@@ -18,6 +31,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'child',
+    kind: 'scene',
     aliases: ['child', 'kid', 'children', 'boy', 'girl', 'toddler'],
     translations: {
       de: { word: 'Kind', example: 'Das Kind spielt im Garten.' },
@@ -27,6 +41,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'baby',
+    kind: 'scene',
     aliases: ['baby', 'infant'],
     translations: {
       de: { word: 'Baby', example: 'Das Baby schläft friedlich.' },
@@ -36,6 +51,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'dog',
+    kind: 'thing',
     aliases: ['dog', 'puppy', 'golden retriever', 'labrador', 'poodle', 'terrier', 'canine'],
     translations: {
       de: { word: 'Hund', example: 'Der Hund rennt über die Wiese.' },
@@ -45,6 +61,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cat',
+    kind: 'thing',
     aliases: ['cat', 'kitten', 'feline'],
     translations: {
       de: { word: 'Katze', example: 'Die Katze schläft auf dem Sofa.' },
@@ -54,6 +71,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bird',
+    kind: 'thing',
     aliases: ['bird', 'sparrow', 'pigeon', 'seagull', 'parrot'],
     translations: {
       de: { word: 'Vogel', example: 'Der Vogel sitzt auf dem Ast.' },
@@ -63,6 +81,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'horse',
+    kind: 'thing',
     aliases: ['horse', 'pony', 'stallion'],
     translations: {
       de: { word: 'Pferd', example: 'Das Pferd steht auf der Weide.' },
@@ -72,6 +91,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fish',
+    kind: 'scene',
     aliases: ['fish', 'goldfish'],
     translations: {
       de: { word: 'Fisch', example: 'Der Fisch schwimmt im klaren Wasser.' },
@@ -81,6 +101,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'flower',
+    kind: 'scene',
     aliases: ['flower', 'rose', 'tulip', 'daisy', 'sunflower', 'blossom', 'petal'],
     translations: {
       de: { word: 'Blume', example: 'Die Blume blüht im Frühling.' },
@@ -90,6 +111,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'tree',
+    kind: 'scene',
     aliases: ['tree', 'oak', 'pine', 'palm tree', 'plant', 'vegetation', 'shrub', 'bush'],
     translations: {
       de: { word: 'Baum', example: 'Der Baum spendet angenehmen Schatten.' },
@@ -99,6 +121,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'grass',
+    kind: 'scene',
     aliases: ['grass', 'lawn', 'meadow'],
     translations: {
       de: { word: 'Gras', example: 'Das Gras ist nach dem Regen noch nass.' },
@@ -108,6 +131,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'forest',
+    kind: 'scene',
     aliases: ['forest', 'woods', 'woodland', 'jungle'],
     translations: {
       de: { word: 'Wald', example: 'Wir sind lange durch den Wald gewandert.' },
@@ -117,6 +141,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'mountain',
+    kind: 'scene',
     aliases: ['mountain', 'hill', 'peak', 'mountain range', 'alps'],
     translations: {
       de: { word: 'Berg', example: 'Der Berg ist mit Schnee bedeckt.' },
@@ -126,6 +151,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'beach',
+    kind: 'scene',
     aliases: ['beach', 'shore', 'seaside', 'sand'],
     translations: {
       de: { word: 'Strand', example: 'Wir haben den ganzen Tag am Strand verbracht.' },
@@ -135,6 +161,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sea',
+    kind: 'scene',
     aliases: ['sea', 'ocean', 'wave', 'surf', 'water', 'water body'],
     translations: {
       de: { word: 'Meer', example: 'Das Meer war an diesem Tag ganz ruhig.' },
@@ -144,6 +171,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'lake',
+    kind: 'scene',
     aliases: ['lake', 'pond'],
     translations: {
       de: { word: 'See', example: 'Der See liegt ruhig zwischen den Bergen.' },
@@ -153,6 +181,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'river',
+    kind: 'scene',
     aliases: ['river', 'stream', 'creek'],
     translations: {
       de: { word: 'Fluss', example: 'Der Fluss fließt durch die ganze Stadt.' },
@@ -162,6 +191,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sky',
+    kind: 'scene',
     aliases: ['sky', 'skyline'],
     translations: {
       de: { word: 'Himmel', example: 'Der Himmel war heute wolkenlos blau.' },
@@ -171,6 +201,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cloud',
+    kind: 'scene',
     aliases: ['cloud', 'clouds', 'cloudy'],
     translations: {
       de: { word: 'Wolke', example: 'Eine einzelne Wolke zog über den Himmel.' },
@@ -180,6 +211,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'sun',
+    kind: 'scene',
     aliases: ['sun', 'sunset', 'sunrise', 'sunlight'],
     translations: {
       de: { word: 'Sonne', example: 'Die Sonne ging langsam am Horizont unter.' },
@@ -189,6 +221,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'snow',
+    kind: 'scene',
     aliases: ['snow', 'snowy', 'snowfall'],
     translations: {
       de: { word: 'Schnee', example: 'Über Nacht lag frischer Schnee auf den Dächern.' },
@@ -198,6 +231,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'house',
+    kind: 'scene',
     aliases: ['house', 'home', 'cottage', 'cabin'],
     translations: {
       de: { word: 'Haus', example: 'Das Haus hat einen großen Garten.' },
@@ -207,6 +241,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'building',
+    kind: 'scene',
     aliases: ['building', 'skyscraper', 'architecture', 'tower', 'office building'],
     translations: {
       de: { word: 'Gebäude', example: 'Das Gebäude ist über hundert Jahre alt.' },
@@ -216,6 +251,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bridge',
+    kind: 'scene',
     aliases: ['bridge'],
     translations: {
       de: { word: 'Brücke', example: 'Die Brücke führt über den Fluss.' },
@@ -225,6 +261,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'road',
+    kind: 'scene',
     aliases: ['road', 'street', 'highway', 'trail', 'path', 'pathway', 'dirt road', 'hiking trail'],
     translations: {
       de: { word: 'Straße', example: 'Die Straße war an diesem Morgen fast leer.' },
@@ -234,6 +271,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'car',
+    kind: 'thing',
     aliases: ['car', 'vehicle', 'automobile', 'sedan', 'suv'],
     translations: {
       de: { word: 'Auto', example: 'Das Auto steht vor dem Haus geparkt.' },
@@ -243,6 +281,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bicycle',
+    kind: 'thing',
     aliases: ['bicycle', 'bike', 'cycling'],
     translations: {
       de: { word: 'Fahrrad', example: 'Sie fährt jeden Tag mit dem Fahrrad zur Arbeit.' },
@@ -252,6 +291,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'boat',
+    kind: 'thing',
     aliases: ['boat', 'ship', 'sailboat', 'yacht', 'canoe', 'harbor', 'harbour', 'marina', 'dock', 'pier'],
     translations: {
       de: { word: 'Boot', example: 'Das Boot schaukelte sanft auf den Wellen.' },
@@ -261,7 +301,8 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'airplane',
-    aliases: ['airplane', 'plane', 'aircraft', 'jet'],
+    kind: 'thing',
+    aliases: ['airplane', 'aeroplane', 'plane', 'aircraft', 'jet'],
     translations: {
       de: { word: 'Flugzeug', example: 'Das Flugzeug startete pünktlich um acht Uhr.' },
       en: { word: 'airplane', example: 'The airplane took off at eight o\u2019clock sharp.' },
@@ -270,6 +311,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'train',
+    kind: 'thing',
     aliases: ['train', 'railway', 'locomotive'],
     translations: {
       de: { word: 'Zug', example: 'Der Zug fährt alle zwanzig Minuten ab.' },
@@ -279,6 +321,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'food',
+    kind: 'scene',
     aliases: ['food', 'meal', 'dish', 'cuisine'],
     translations: {
       de: { word: 'Essen', example: 'Das Essen hat allen sehr gut geschmeckt.' },
@@ -288,6 +331,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'cake',
+    kind: 'thing',
     aliases: ['cake', 'birthday cake', 'dessert'],
     translations: {
       de: { word: 'Kuchen', example: 'Zum Geburtstag gab es einen riesigen Kuchen.' },
@@ -297,6 +341,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bread',
+    kind: 'scene',
     aliases: ['bread', 'bun', 'baguette'],
     translations: {
       de: { word: 'Brot', example: 'Das Brot schmeckt noch warm am besten.' },
@@ -306,6 +351,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'coffee',
+    kind: 'scene',
     aliases: ['coffee', 'espresso', 'cappuccino', 'latte'],
     translations: {
       de: { word: 'Kaffee', example: 'Am Morgen trinkt er immer eine Tasse Kaffee.' },
@@ -315,7 +361,8 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'wine',
-    aliases: ['wine', 'wine glass'],
+    kind: 'scene',
+    aliases: ['wine'],
     translations: {
       de: { word: 'Wein', example: 'Zum Essen gab es ein Glas Wein.' },
       en: { word: 'wine', example: 'There was a glass of wine with the meal.' },
@@ -324,6 +371,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'fruit',
+    kind: 'scene',
     aliases: ['fruit', 'fruits'],
     translations: {
       de: { word: 'Obst', example: 'Frisches Obst gehört jeden Morgen zum Frühstück.' },
@@ -333,6 +381,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'apple',
+    kind: 'thing',
     aliases: ['apple'],
     translations: {
       de: { word: 'Apfel', example: 'Sie isst jeden Tag einen Apfel.' },
@@ -342,6 +391,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'pizza',
+    kind: 'thing',
     aliases: ['pizza'],
     translations: {
       de: { word: 'Pizza', example: 'Freitags bestellen wir meistens Pizza.' },
@@ -351,6 +401,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'ice_cream',
+    kind: 'scene',
     aliases: ['ice cream', 'gelato'],
     translations: {
       de: { word: 'Eis', example: 'Im Sommer essen wir fast jeden Tag Eis.' },
@@ -360,7 +411,8 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'table',
-    aliases: ['table', 'desk', 'dining table'],
+    kind: 'thing',
+    aliases: ['table', 'desk', 'dining table', 'diningtable'],
     translations: {
       de: { word: 'Tisch', example: 'Das Essen steht schon auf dem Tisch.' },
       en: { word: 'table', example: 'The food is already on the table.' },
@@ -369,6 +421,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'chair',
+    kind: 'thing',
     aliases: ['chair', 'seat', 'armchair'],
     translations: {
       de: { word: 'Stuhl', example: 'Der Stuhl steht direkt am Fenster.' },
@@ -378,6 +431,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bed',
+    kind: 'thing',
     aliases: ['bed', 'mattress'],
     translations: {
       de: { word: 'Bett', example: 'Am Wochenende bleiben wir lange im Bett.' },
@@ -387,6 +441,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'window',
+    kind: 'scene',
     aliases: ['window'],
     translations: {
       de: { word: 'Fenster', example: 'Durch das Fenster sieht man den ganzen Garten.' },
@@ -396,6 +451,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'door',
+    kind: 'scene',
     aliases: ['door', 'gate'],
     translations: {
       de: { word: 'Tür', example: 'Bitte mach die Tür leise zu.' },
@@ -405,6 +461,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'book',
+    kind: 'thing',
     aliases: ['book', 'notebook', 'novel'],
     translations: {
       de: { word: 'Buch', example: 'Sie liest gerade ein spannendes Buch.' },
@@ -414,6 +471,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'phone',
+    kind: 'thing',
     aliases: ['phone', 'mobile phone', 'cell phone', 'smartphone'],
     translations: {
       de: { word: 'Handy', example: 'Sein Handy liegt noch auf dem Tisch.' },
@@ -423,6 +481,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'camera',
+    kind: 'scene',
     aliases: ['camera'],
     translations: {
       de: { word: 'Kamera', example: 'Mit dieser Kamera macht er die besten Fotos.' },
@@ -432,6 +491,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'clock',
+    kind: 'thing',
     aliases: ['clock', 'watch'],
     translations: {
       de: { word: 'Uhr', example: 'Die Uhr an der Wand geht fünf Minuten vor.' },
@@ -441,6 +501,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'glasses',
+    kind: 'scene',
     aliases: ['glasses', 'sunglasses', 'eyewear'],
     translations: {
       de: { word: 'Brille', example: 'Ohne seine Brille kann er kaum lesen.' },
@@ -450,6 +511,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'hat',
+    kind: 'scene',
     aliases: ['hat', 'cap'],
     translations: {
       de: { word: 'Hut', example: 'Sie trägt bei Sonne immer einen Hut.' },
@@ -459,6 +521,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'shoes',
+    kind: 'scene',
     aliases: ['shoe', 'shoes', 'sneaker', 'boots', 'footwear'],
     translations: {
       de: { word: 'Schuhe', example: 'Seine neuen Schuhe sind noch etwas eng.' },
@@ -468,6 +531,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'bag',
+    kind: 'thing',
     aliases: ['bag', 'handbag', 'backpack', 'suitcase'],
     translations: {
       de: { word: 'Tasche', example: 'In ihrer Tasche ist immer alles Wichtige dabei.' },
@@ -477,7 +541,8 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'ball',
-    aliases: ['ball', 'soccer ball', 'football', 'basketball'],
+    kind: 'thing',
+    aliases: ['ball', 'soccer ball', 'football', 'basketball', 'sports ball'],
     translations: {
       de: { word: 'Ball', example: 'Die Kinder spielen mit einem bunten Ball.' },
       en: { word: 'ball', example: 'The children are playing with a colorful ball.' },
@@ -486,6 +551,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'guitar',
+    kind: 'scene',
     aliases: ['guitar'],
     translations: {
       de: { word: 'Gitarre', example: 'Er übt jeden Abend eine Stunde Gitarre.' },
@@ -495,6 +561,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'candle',
+    kind: 'scene',
     aliases: ['candle'],
     translations: {
       de: { word: 'Kerze', example: 'Auf dem Kuchen brannten zehn Kerzen.' },
@@ -504,6 +571,7 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'flag',
+    kind: 'scene',
     aliases: ['flag'],
     translations: {
       de: { word: 'Flagge', example: 'Die Flagge weht stolz im Wind.' },
@@ -513,11 +581,584 @@ export const VOCAB_ENTRIES: VocabEntry[] = [
   },
   {
     key: 'smile',
+    kind: 'scene',
     aliases: ['smile', 'happiness', 'joy'],
     translations: {
       de: { word: 'Lächeln', example: 'Ihr Lächeln steckt alle sofort an.' },
       en: { word: 'smile', example: 'Her smile is instantly contagious.' },
       ru: { word: 'улыбка', example: 'Её улыбка сразу заражает всех.' },
+    },
+  },
+
+  // --- Zusätzliche COCO-"thing"-Kategorien (echtes Erkennungsmodell) ---
+  {
+    key: 'motorcycle',
+    kind: 'thing',
+    aliases: ['motorcycle', 'motorbike'],
+    translations: {
+      de: { word: 'Motorrad', example: 'Das Motorrad steht vor der Garage.' },
+      en: { word: 'motorcycle', example: 'The motorcycle is parked in front of the garage.' },
+      ru: { word: 'мотоцикл', example: 'Мотоцикл стоит перед гаражом.' },
+    },
+  },
+  {
+    key: 'bus',
+    kind: 'thing',
+    aliases: ['bus'],
+    translations: {
+      de: { word: 'Bus', example: 'Der Bus kommt alle zehn Minuten.' },
+      en: { word: 'bus', example: 'The bus comes every ten minutes.' },
+      ru: { word: 'автобус', example: 'Автобус приезжает каждые десять минут.' },
+    },
+  },
+  {
+    key: 'truck',
+    kind: 'thing',
+    aliases: ['truck'],
+    translations: {
+      de: { word: 'Lastwagen', example: 'Der Lastwagen liefert die Ware pünktlich.' },
+      en: { word: 'truck', example: 'The truck delivers the goods on time.' },
+      ru: { word: 'грузовик', example: 'Грузовик доставляет товар вовремя.' },
+    },
+  },
+  {
+    key: 'traffic_light',
+    kind: 'thing',
+    aliases: ['traffic light'],
+    translations: {
+      de: { word: 'Ampel', example: 'Die Ampel springt gerade auf Grün.' },
+      en: { word: 'traffic light', example: 'The traffic light just turned green.' },
+      ru: { word: 'светофор', example: 'Светофор только что переключился на зелёный.' },
+    },
+  },
+  {
+    key: 'fire_hydrant',
+    kind: 'thing',
+    aliases: ['fire hydrant'],
+    translations: {
+      de: { word: 'Hydrant', example: 'Der Hydrant steht direkt am Straßenrand.' },
+      en: { word: 'fire hydrant', example: 'The fire hydrant stands right at the roadside.' },
+      ru: { word: 'пожарный гидрант', example: 'Пожарный гидрант стоит прямо у обочины.' },
+    },
+  },
+  {
+    key: 'stop_sign',
+    kind: 'thing',
+    aliases: ['stop sign'],
+    translations: {
+      de: { word: 'Stoppschild', example: 'An der Kreuzung steht ein Stoppschild.' },
+      en: { word: 'stop sign', example: 'There is a stop sign at the intersection.' },
+      ru: { word: 'знак стоп', example: 'На перекрёстке стоит знак стоп.' },
+    },
+  },
+  {
+    key: 'parking_meter',
+    kind: 'thing',
+    aliases: ['parking meter'],
+    translations: {
+      de: { word: 'Parkuhr', example: 'Sie wirft eine Münze in die Parkuhr.' },
+      en: { word: 'parking meter', example: 'She puts a coin into the parking meter.' },
+      ru: { word: 'парковочный автомат', example: 'Она бросает монету в парковочный автомат.' },
+    },
+  },
+  {
+    key: 'bench',
+    kind: 'thing',
+    aliases: ['bench'],
+    translations: {
+      de: { word: 'Bank', example: 'Sie setzen sich auf die Bank im Park.' },
+      en: { word: 'bench', example: 'They sit down on the bench in the park.' },
+      ru: { word: 'скамейка', example: 'Они садятся на скамейку в парке.' },
+    },
+  },
+  {
+    key: 'sheep',
+    kind: 'thing',
+    aliases: ['sheep'],
+    translations: {
+      de: { word: 'Schaf', example: 'Das Schaf grast auf der grünen Weide.' },
+      en: { word: 'sheep', example: 'The sheep grazes on the green pasture.' },
+      ru: { word: 'овца', example: 'Овца пасётся на зелёном пастбище.' },
+    },
+  },
+  {
+    key: 'cow',
+    kind: 'thing',
+    aliases: ['cow'],
+    translations: {
+      de: { word: 'Kuh', example: 'Die Kuh steht gemütlich auf der Weide.' },
+      en: { word: 'cow', example: 'The cow stands calmly in the pasture.' },
+      ru: { word: 'корова', example: 'Корова спокойно стоит на пастбище.' },
+    },
+  },
+  {
+    key: 'elephant',
+    kind: 'thing',
+    aliases: ['elephant'],
+    translations: {
+      de: { word: 'Elefant', example: 'Der Elefant badet im Fluss.' },
+      en: { word: 'elephant', example: 'The elephant bathes in the river.' },
+      ru: { word: 'слон', example: 'Слон купается в реке.' },
+    },
+  },
+  {
+    key: 'teddy_bear',
+    kind: 'thing',
+    aliases: ['teddy bear'],
+    translations: {
+      de: { word: 'Teddybär', example: 'Das Kind schläft mit seinem Teddybären ein.' },
+      en: { word: 'teddy bear', example: 'The child falls asleep with its teddy bear.' },
+      ru: { word: 'плюшевый мишка', example: 'Ребёнок засыпает со своим плюшевым мишкой.' },
+    },
+  },
+  {
+    key: 'bear',
+    kind: 'thing',
+    aliases: ['bear'],
+    translations: {
+      de: { word: 'Bär', example: 'Der Bär sucht am Flussufer nach Fischen.' },
+      en: { word: 'bear', example: 'The bear searches for fish along the riverbank.' },
+      ru: { word: 'медведь', example: 'Медведь ищет рыбу на берегу реки.' },
+    },
+  },
+  {
+    key: 'zebra',
+    kind: 'thing',
+    aliases: ['zebra'],
+    translations: {
+      de: { word: 'Zebra', example: 'Das Zebra läuft mit der Herde über die Savanne.' },
+      en: { word: 'zebra', example: 'The zebra runs across the savanna with the herd.' },
+      ru: { word: 'зебра', example: 'Зебра бежит по саванне вместе со стадом.' },
+    },
+  },
+  {
+    key: 'giraffe',
+    kind: 'thing',
+    aliases: ['giraffe'],
+    translations: {
+      de: { word: 'Giraffe', example: 'Die Giraffe frisst die Blätter vom hohen Baum.' },
+      en: { word: 'giraffe', example: 'The giraffe eats leaves from the tall tree.' },
+      ru: { word: 'жираф', example: 'Жираф ест листья с высокого дерева.' },
+    },
+  },
+  {
+    key: 'umbrella',
+    kind: 'thing',
+    aliases: ['umbrella'],
+    translations: {
+      de: { word: 'Regenschirm', example: 'Bei Regen nimmt sie immer ihren Regenschirm mit.' },
+      en: { word: 'umbrella', example: 'She always takes her umbrella when it rains.' },
+      ru: { word: 'зонт', example: 'В дождь она всегда берёт с собой зонт.' },
+    },
+  },
+  {
+    key: 'tie',
+    kind: 'thing',
+    aliases: ['tie', 'necktie'],
+    translations: {
+      de: { word: 'Krawatte', example: 'Er bindet sich morgens eine blaue Krawatte.' },
+      en: { word: 'tie', example: 'He ties a blue tie every morning.' },
+      ru: { word: 'галстук', example: 'Утром он надевает синий галстук.' },
+    },
+  },
+  {
+    key: 'frisbee',
+    kind: 'thing',
+    aliases: ['frisbee'],
+    translations: {
+      de: { word: 'Frisbee', example: 'Die Kinder werfen sich im Park ein Frisbee zu.' },
+      en: { word: 'frisbee', example: 'The children throw a frisbee to each other in the park.' },
+      ru: { word: 'фрисби', example: 'Дети бросают друг другу фрисби в парке.' },
+    },
+  },
+  {
+    key: 'skis',
+    kind: 'thing',
+    aliases: ['skis', 'ski'],
+    translations: {
+      de: { word: 'Skier', example: 'Sie schnallt ihre Skier an und fährt los.' },
+      en: { word: 'skis', example: 'She buckles on her skis and heads off.' },
+      ru: { word: 'лыжи', example: 'Она надевает лыжи и отправляется кататься.' },
+    },
+  },
+  {
+    key: 'snowboard',
+    kind: 'thing',
+    aliases: ['snowboard'],
+    translations: {
+      de: { word: 'Snowboard', example: 'Er fährt gekonnt mit dem Snowboard den Hang hinunter.' },
+      en: { word: 'snowboard', example: 'He skillfully rides his snowboard down the slope.' },
+      ru: { word: 'сноуборд', example: 'Он умело спускается на сноуборде со склона.' },
+    },
+  },
+  {
+    key: 'kite',
+    kind: 'thing',
+    aliases: ['kite'],
+    translations: {
+      de: { word: 'Drachen', example: 'Der Drachen steigt hoch in den windigen Himmel.' },
+      en: { word: 'kite', example: 'The kite rises high into the windy sky.' },
+      ru: { word: 'воздушный змей', example: 'Воздушный змей взлетает высоко в ветреное небо.' },
+    },
+  },
+  {
+    key: 'baseball_bat',
+    kind: 'thing',
+    aliases: ['baseball bat'],
+    translations: {
+      de: { word: 'Baseballschläger', example: 'Er schwingt den Baseballschläger kräftig.' },
+      en: { word: 'baseball bat', example: 'He swings the baseball bat forcefully.' },
+      ru: { word: 'бейсбольная бита', example: 'Он сильно замахивается бейсбольной битой.' },
+    },
+  },
+  {
+    key: 'baseball_glove',
+    kind: 'thing',
+    aliases: ['baseball glove'],
+    translations: {
+      de: { word: 'Baseballhandschuh', example: 'Mit dem Baseballhandschuh fängt er den Ball sicher.' },
+      en: { word: 'baseball glove', example: 'He catches the ball safely with his baseball glove.' },
+      ru: { word: 'бейсбольная перчатка', example: 'Бейсбольной перчаткой он уверенно ловит мяч.' },
+    },
+  },
+  {
+    key: 'skateboard',
+    kind: 'thing',
+    aliases: ['skateboard'],
+    translations: {
+      de: { word: 'Skateboard', example: 'Er übt neue Tricks auf seinem Skateboard.' },
+      en: { word: 'skateboard', example: 'He practices new tricks on his skateboard.' },
+      ru: { word: 'скейтборд', example: 'Он отрабатывает новые трюки на скейтборде.' },
+    },
+  },
+  {
+    key: 'surfboard',
+    kind: 'thing',
+    aliases: ['surfboard'],
+    translations: {
+      de: { word: 'Surfbrett', example: 'Sie trägt ihr Surfbrett hinunter zum Strand.' },
+      en: { word: 'surfboard', example: 'She carries her surfboard down to the beach.' },
+      ru: { word: 'доска для сёрфинга', example: 'Она несёт доску для сёрфинга на пляж.' },
+    },
+  },
+  {
+    key: 'tennis_racket',
+    kind: 'thing',
+    aliases: ['tennis racket'],
+    translations: {
+      de: { word: 'Tennisschläger', example: 'Mit dem Tennisschläger schlägt sie den Ball übers Netz.' },
+      en: { word: 'tennis racket', example: 'She hits the ball over the net with her tennis racket.' },
+      ru: { word: 'теннисная ракетка', example: 'Теннисной ракеткой она отбивает мяч через сетку.' },
+    },
+  },
+  {
+    key: 'bottle',
+    kind: 'thing',
+    aliases: ['bottle'],
+    translations: {
+      de: { word: 'Flasche', example: 'Die Flasche steht offen auf dem Tisch.' },
+      en: { word: 'bottle', example: 'The bottle stands open on the table.' },
+      ru: { word: 'бутылка', example: 'Бутылка стоит открытой на столе.' },
+    },
+  },
+  {
+    key: 'wine_glass',
+    kind: 'thing',
+    aliases: ['wine glass'],
+    translations: {
+      de: { word: 'Weinglas', example: 'Das Weinglas steht randvoll auf dem Tisch.' },
+      en: { word: 'wine glass', example: 'The wine glass stands full on the table.' },
+      ru: { word: 'бокал вина', example: 'Бокал вина стоит полным на столе.' },
+    },
+  },
+  {
+    key: 'cup',
+    kind: 'thing',
+    aliases: ['cup', 'mug'],
+    translations: {
+      de: { word: 'Tasse', example: 'Die Tasse ist noch bis zum Rand gefüllt.' },
+      en: { word: 'cup', example: 'The cup is still filled to the brim.' },
+      ru: { word: 'чашка', example: 'Чашка всё ещё наполнена до краёв.' },
+    },
+  },
+  {
+    key: 'fork',
+    kind: 'thing',
+    aliases: ['fork'],
+    translations: {
+      de: { word: 'Gabel', example: 'Er nimmt die Gabel und beginnt zu essen.' },
+      en: { word: 'fork', example: 'He picks up the fork and starts eating.' },
+      ru: { word: 'вилка', example: 'Он берёт вилку и начинает есть.' },
+    },
+  },
+  {
+    key: 'knife',
+    kind: 'thing',
+    aliases: ['knife'],
+    translations: {
+      de: { word: 'Messer', example: 'Mit dem Messer schneidet sie das Brot.' },
+      en: { word: 'knife', example: 'She cuts the bread with the knife.' },
+      ru: { word: 'нож', example: 'Ножом она режет хлеб.' },
+    },
+  },
+  {
+    key: 'spoon',
+    kind: 'thing',
+    aliases: ['spoon'],
+    translations: {
+      de: { word: 'Löffel', example: 'Er rührt den Kaffee mit dem Löffel um.' },
+      en: { word: 'spoon', example: 'He stirs the coffee with the spoon.' },
+      ru: { word: 'ложка', example: 'Он размешивает кофе ложкой.' },
+    },
+  },
+  {
+    key: 'bowl',
+    kind: 'thing',
+    aliases: ['bowl'],
+    translations: {
+      de: { word: 'Schüssel', example: 'Die Suppe dampft in der Schüssel.' },
+      en: { word: 'bowl', example: 'The soup is steaming in the bowl.' },
+      ru: { word: 'миска', example: 'Суп дымится в миске.' },
+    },
+  },
+  {
+    key: 'banana',
+    kind: 'thing',
+    aliases: ['banana'],
+    translations: {
+      de: { word: 'Banane', example: 'Sie schält eine reife Banane.' },
+      en: { word: 'banana', example: 'She peels a ripe banana.' },
+      ru: { word: 'банан', example: 'Она чистит спелый банан.' },
+    },
+  },
+  {
+    key: 'sandwich',
+    kind: 'thing',
+    aliases: ['sandwich'],
+    translations: {
+      de: { word: 'Sandwich', example: 'Er packt sich ein Sandwich für die Mittagspause ein.' },
+      en: { word: 'sandwich', example: 'He packs a sandwich for his lunch break.' },
+      ru: { word: 'сэндвич', example: 'Он берёт с собой сэндвич на обеденный перерыв.' },
+    },
+  },
+  {
+    key: 'orange',
+    kind: 'thing',
+    aliases: ['orange'],
+    translations: {
+      de: { word: 'Orange', example: 'Die Orange schmeckt herrlich saftig.' },
+      en: { word: 'orange', example: 'The orange tastes wonderfully juicy.' },
+      ru: { word: 'апельсин', example: 'Апельсин на вкус восхитительно сочный.' },
+    },
+  },
+  {
+    key: 'broccoli',
+    kind: 'thing',
+    aliases: ['broccoli'],
+    translations: {
+      de: { word: 'Brokkoli', example: 'Zum Abendessen gibt es gedünsteten Brokkoli.' },
+      en: { word: 'broccoli', example: 'Steamed broccoli is served for dinner.' },
+      ru: { word: 'брокколи', example: 'На ужин подают тушёную брокколи.' },
+    },
+  },
+  {
+    key: 'carrot',
+    kind: 'thing',
+    aliases: ['carrot'],
+    translations: {
+      de: { word: 'Karotte', example: 'Das Kaninchen knabbert an einer Karotte.' },
+      en: { word: 'carrot', example: 'The rabbit nibbles on a carrot.' },
+      ru: { word: 'морковь', example: 'Кролик грызёт морковь.' },
+    },
+  },
+  {
+    key: 'hot_dog',
+    kind: 'thing',
+    aliases: ['hot dog'],
+    translations: {
+      de: { word: 'Hotdog', example: 'Am Imbissstand kauft er sich einen Hotdog.' },
+      en: { word: 'hot dog', example: 'He buys a hot dog at the snack stand.' },
+      ru: { word: 'хот-дог', example: 'В киоске он покупает хот-дог.' },
+    },
+  },
+  {
+    key: 'donut',
+    kind: 'thing',
+    aliases: ['donut', 'doughnut'],
+    translations: {
+      de: { word: 'Donut', example: 'Der Donut ist mit rosa Zuckerguss überzogen.' },
+      en: { word: 'donut', example: 'The donut is covered with pink icing.' },
+      ru: { word: 'пончик', example: 'Пончик покрыт розовой глазурью.' },
+    },
+  },
+  {
+    key: 'couch',
+    kind: 'thing',
+    aliases: ['couch', 'sofa'],
+    translations: {
+      de: { word: 'Sofa', example: 'Am Abend entspannt sie sich auf dem Sofa.' },
+      en: { word: 'couch', example: 'In the evening she relaxes on the couch.' },
+      ru: { word: 'диван', example: 'Вечером она отдыхает на диване.' },
+    },
+  },
+  {
+    key: 'potted_plant',
+    kind: 'thing',
+    aliases: ['potted plant', 'pottedplant'],
+    translations: {
+      de: { word: 'Topfpflanze', example: 'Die Topfpflanze steht am hellen Fenster.' },
+      en: { word: 'potted plant', example: 'The potted plant stands by the bright window.' },
+      ru: { word: 'комнатное растение', example: 'Комнатное растение стоит у светлого окна.' },
+    },
+  },
+  {
+    key: 'toilet',
+    kind: 'thing',
+    aliases: ['toilet'],
+    translations: {
+      de: { word: 'Toilette', example: 'Die Toilette befindet sich am Ende des Flurs.' },
+      en: { word: 'toilet', example: 'The toilet is located at the end of the hallway.' },
+      ru: { word: 'туалет', example: 'Туалет находится в конце коридора.' },
+    },
+  },
+  {
+    key: 'tv',
+    kind: 'thing',
+    aliases: ['tv', 'tvmonitor', 'television'],
+    translations: {
+      de: { word: 'Fernseher', example: 'Der Fernseher hängt an der Wand.' },
+      en: { word: 'TV', example: 'The TV hangs on the wall.' },
+      ru: { word: 'телевизор', example: 'Телевизор висит на стене.' },
+    },
+  },
+  {
+    key: 'laptop',
+    kind: 'thing',
+    aliases: ['laptop'],
+    translations: {
+      de: { word: 'Laptop', example: 'Er tippt konzentriert auf seinem Laptop.' },
+      en: { word: 'laptop', example: 'He types intently on his laptop.' },
+      ru: { word: 'ноутбук', example: 'Он сосредоточенно печатает на ноутбуке.' },
+    },
+  },
+  {
+    key: 'computer_mouse',
+    kind: 'thing',
+    aliases: ['mouse', 'computer mouse'],
+    translations: {
+      de: { word: 'Computermaus', example: 'Die Computermaus liegt neben der Tastatur.' },
+      en: { word: 'mouse', example: 'The mouse lies next to the keyboard.' },
+      ru: { word: 'компьютерная мышь', example: 'Компьютерная мышь лежит рядом с клавиатурой.' },
+    },
+  },
+  {
+    key: 'remote',
+    kind: 'thing',
+    aliases: ['remote', 'remote control'],
+    translations: {
+      de: { word: 'Fernbedienung', example: 'Die Fernbedienung liegt auf dem Sofatisch.' },
+      en: { word: 'remote', example: 'The remote lies on the coffee table.' },
+      ru: { word: 'пульт', example: 'Пульт лежит на журнальном столике.' },
+    },
+  },
+  {
+    key: 'keyboard',
+    kind: 'thing',
+    aliases: ['keyboard'],
+    translations: {
+      de: { word: 'Tastatur', example: 'Seine Finger fliegen über die Tastatur.' },
+      en: { word: 'keyboard', example: 'His fingers fly across the keyboard.' },
+      ru: { word: 'клавиатура', example: 'Его пальцы быстро бегают по клавиатуре.' },
+    },
+  },
+  {
+    key: 'microwave',
+    kind: 'thing',
+    aliases: ['microwave'],
+    translations: {
+      de: { word: 'Mikrowelle', example: 'Das Essen wird kurz in der Mikrowelle erwärmt.' },
+      en: { word: 'microwave', example: 'The food is quickly warmed up in the microwave.' },
+      ru: { word: 'микроволновка', example: 'Еду быстро разогревают в микроволновке.' },
+    },
+  },
+  {
+    key: 'oven',
+    kind: 'thing',
+    aliases: ['oven'],
+    translations: {
+      de: { word: 'Backofen', example: 'Der Kuchen backt eine Stunde im Backofen.' },
+      en: { word: 'oven', example: 'The cake bakes for an hour in the oven.' },
+      ru: { word: 'духовка', example: 'Пирог печётся час в духовке.' },
+    },
+  },
+  {
+    key: 'toaster',
+    kind: 'thing',
+    aliases: ['toaster'],
+    translations: {
+      de: { word: 'Toaster', example: 'Der Toast springt frisch aus dem Toaster.' },
+      en: { word: 'toaster', example: 'The toast pops freshly out of the toaster.' },
+      ru: { word: 'тостер', example: 'Тост выскакивает свежим из тостера.' },
+    },
+  },
+  {
+    key: 'sink',
+    kind: 'thing',
+    aliases: ['sink'],
+    translations: {
+      de: { word: 'Spüle', example: 'Das schmutzige Geschirr stapelt sich in der Spüle.' },
+      en: { word: 'sink', example: 'The dirty dishes are piling up in the sink.' },
+      ru: { word: 'раковина', example: 'Грязная посуда скапливается в раковине.' },
+    },
+  },
+  {
+    key: 'refrigerator',
+    kind: 'thing',
+    aliases: ['refrigerator', 'fridge'],
+    translations: {
+      de: { word: 'Kühlschrank', example: 'Die Milch steht im Kühlschrank.' },
+      en: { word: 'refrigerator', example: 'The milk is in the refrigerator.' },
+      ru: { word: 'холодильник', example: 'Молоко стоит в холодильнике.' },
+    },
+  },
+  {
+    key: 'vase',
+    kind: 'thing',
+    aliases: ['vase'],
+    translations: {
+      de: { word: 'Vase', example: 'Frische Blumen stehen in der Vase.' },
+      en: { word: 'vase', example: 'Fresh flowers stand in the vase.' },
+      ru: { word: 'ваза', example: 'Свежие цветы стоят в вазе.' },
+    },
+  },
+  {
+    key: 'scissors',
+    kind: 'thing',
+    aliases: ['scissors'],
+    translations: {
+      de: { word: 'Schere', example: 'Mit der Schere schneidet sie das Papier zurecht.' },
+      en: { word: 'scissors', example: 'She cuts the paper to size with the scissors.' },
+      ru: { word: 'ножницы', example: 'Ножницами она подрезает бумагу.' },
+    },
+  },
+  {
+    key: 'hair_drier',
+    kind: 'thing',
+    aliases: ['hair drier', 'hair dryer'],
+    translations: {
+      de: { word: 'Föhn', example: 'Sie trocknet ihre Haare mit dem Föhn.' },
+      en: { word: 'hair dryer', example: 'She dries her hair with the hair dryer.' },
+      ru: { word: 'фен', example: 'Она сушит волосы феном.' },
+    },
+  },
+  {
+    key: 'toothbrush',
+    kind: 'thing',
+    aliases: ['toothbrush'],
+    translations: {
+      de: { word: 'Zahnbürste', example: 'Die Zahnbürste liegt neben dem Waschbecken.' },
+      en: { word: 'toothbrush', example: 'The toothbrush lies next to the sink.' },
+      ru: { word: 'зубная щётка', example: 'Зубная щётка лежит рядом с раковиной.' },
     },
   },
 ];
@@ -533,25 +1174,40 @@ function tokenize(text: string): string[] {
 }
 
 // Ordnet ein rohes Bilderkennungs-Label (z. B. "Golden Retriever" von Apple
-// Vision oder "Dog" von ML Kit) einem Vokabel-Eintrag zu - oder gibt null
-// zurück, wenn das Label zu keinem der gelisteten Alltagsgegenstände passt.
-// Einwortige Aliase (die meisten) werden nur bei exakter Wort-Übereinstimmung
-// erkannt, um Fehltreffer wie "cartoon" -> "car" zu vermeiden; mehrteilige
-// Aliase (z. B. "ice cream") dürfen als zusammenhängende Wortfolge vorkommen.
+// Vision oder "dog" von ML Kit/TensorFlow) einem Vokabel-Eintrag zu - oder
+// gibt null zurück, wenn das Label zu keinem der gelisteten Begriffe passt.
+// Einwortige Aliase werden nur bei exakter Wort-Übereinstimmung erkannt, um
+// Fehltreffer wie "cartoon" -> "car" zu vermeiden; mehrteilige Aliase (z. B.
+// "ice cream") dürfen als zusammenhängende Wortfolge vorkommen. Gewinner ist
+// der LÄNGSTE passende Alias über alle Einträge hinweg (nicht einfach der
+// erste Treffer in Listenreihenfolge) - sonst würde z. B. "hot dog" fälschlich
+// schon über den kurzen, einwortigen Alias "dog" vom dog-Eintrag greifen,
+// statt über den spezifischeren, längeren Alias "hot dog" vom passenden
+// hot_dog-Eintrag.
 export function matchVocabEntry(rawIdentifier: string): VocabEntry | null {
   const tokens = tokenize(rawIdentifier);
   if (tokens.length === 0) return null;
   const normalizedIdentifier = normalize(rawIdentifier);
 
+  let bestMatch: VocabEntry | null = null;
+  let bestAliasLength = -1;
+
   for (const entry of VOCAB_ENTRIES) {
-    const isMatch = entry.aliases.some((alias) => {
+    for (const alias of entry.aliases) {
       const aliasTokens = tokenize(alias);
-      if (aliasTokens.length <= 1) {
-        return tokens.includes(aliasTokens[0]);
+      if (aliasTokens.length === 0) continue;
+
+      const isMatch =
+        aliasTokens.length <= 1
+          ? tokens.includes(aliasTokens[0])
+          : normalizedIdentifier.includes(normalize(alias));
+
+      if (isMatch && alias.length > bestAliasLength) {
+        bestMatch = entry;
+        bestAliasLength = alias.length;
       }
-      return normalizedIdentifier.includes(normalize(alias));
-    });
-    if (isMatch) return entry;
+    }
   }
-  return null;
+
+  return bestMatch;
 }

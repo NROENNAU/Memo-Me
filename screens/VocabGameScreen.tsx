@@ -287,25 +287,48 @@ export function VocabGameScreen({ route, navigation }: Props) {
 
             <View style={[styles.photoArea, { aspectRatio: currentPhoto.aspectRatio }]}>
               <ExpoImage source={{ uri: currentPhoto.uri }} style={styles.photo} contentFit="contain" />
-              {currentPhoto.items.map((item, index) => (
-                <Pressable
-                  key={item.entry.key}
-                  style={[
-                    styles.vocabMarker,
-                    {
-                      left: `${item.x * 100}%`,
-                      top: `${item.y * 100}%`,
-                    },
-                  ]}
-                  onPress={() => handleSelectMarker(index)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
-                  hitSlop={spacing.sm}
-                >
-                  <Ionicons name="language-outline" size={18} color={colors.textOnPrimary} />
-                </Pressable>
-              ))}
+              {currentPhoto.items.map((item, index) => {
+                if (item.kind !== 'thing') return null;
+                return (
+                  <Pressable
+                    key={item.entry.key}
+                    style={[
+                      styles.vocabMarker,
+                      {
+                        left: `${item.x * 100}%`,
+                        top: `${item.y * 100}%`,
+                      },
+                    ]}
+                    onPress={() => handleSelectMarker(index)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
+                    hitSlop={spacing.sm}
+                  >
+                    <Ionicons name="language-outline" size={18} color={colors.textOnPrimary} />
+                  </Pressable>
+                );
+              })}
             </View>
+
+            {currentPhoto.items.some((item) => item.kind === 'scene') && (
+              <View style={styles.sceneChipRow}>
+                {currentPhoto.items.map((item, index) => {
+                  if (item.kind !== 'scene') return null;
+                  return (
+                    <Pressable
+                      key={item.entry.key}
+                      style={styles.sceneChip}
+                      onPress={() => handleSelectMarker(index)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Vokabel entdecken: ${item.entry.translations[homeLanguage].word}`}
+                    >
+                      <Ionicons name="language-outline" size={14} color={colors.primary} />
+                      <Text style={styles.sceneChipText}>{item.entry.translations[homeLanguage].word}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
 
             {selectedItemIndex !== null && currentPhoto.items[selectedItemIndex] && (
               <View style={styles.cardPanel}>
@@ -460,6 +483,28 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 4,
     elevation: 4,
+  },
+  sceneChipRow: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  sceneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sceneChipText: {
+    ...typography.caption,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   cardPanel: {
     width: '100%',

@@ -1,7 +1,7 @@
 {
   "name": "image-classifier",
-  "version": "0.3.0",
-  "description": "On-device image classification and object localization (Apple Vision saliency + fixed-grid tiling / ML Kit object detection + fixed-grid tiling) used to filter out screenshots/documents from the quiz photo pool and to place multiple vocabulary markers on real objects and scene elements.",
+  "version": "0.4.0",
+  "description": "On-device image classification and real object detection (Apple YOLOv3Tiny / TensorFlow Lite COCO-SSD MobileNetV1, both bundled, no network calls) used to filter out screenshots/documents from the quiz photo pool and to place vocabulary markers precisely on real detected objects, with scene-level labels (sky, sea, forest, ...) surfaced separately without a position claim.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "license": "UNLICENSED",
