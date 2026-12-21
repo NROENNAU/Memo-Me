@@ -11,6 +11,7 @@ import { PhotoSourceScreen } from './screens/PhotoSourceScreen';
 import { GameSelectionScreen } from './screens/GameSelectionScreen';
 import { MemoryGameScreen } from './screens/MemoryGameScreen';
 import { VocabGameScreen } from './screens/VocabGameScreen';
+import { VocabBookScreen } from './screens/VocabBookScreen';
 import { PhotoSwipeScreen } from './screens/PhotoSwipeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { usePhotoLibraryPermission } from './hooks/usePhotoLibraryPermission';
@@ -53,6 +54,7 @@ export default function App() {
                 <Stack.Screen name="GameSelection" component={GameSelectionScreen} />
                 <Stack.Screen name="MemoryGame" component={MemoryGameScreen} />
                 <Stack.Screen name="VocabGame" component={VocabGameScreen} />
+                <Stack.Screen name="VocabBook" component={VocabBookScreen} />
                 <Stack.Screen name="PhotoSwipe" component={PhotoSwipeScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} options={{ presentation: 'modal' }} />
               </>

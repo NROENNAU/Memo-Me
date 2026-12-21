@@ -4,40 +4,63 @@
 // Flächen aus der Segmentierung (Himmel, Meer, Baum, ...) mit einem Punkt
 // garantiert auf der Fläche, zuletzt Szenen-Labels ohne Position. Treffer
 // ohne Position werden unter dem Foto statt darauf angeboten.
-import { detectObjects } from '../modules/image-classifier/src';
+import { detectObjects, ImageObjectLabel } from '../modules/image-classifier/src';
 import { matchVocabEntry } from './vocabDictionary';
-import { DetectedVocabItem, PlacedVocabItem, VocabRegion } from '../types/vocab';
+import { nameColor } from './vocab/colors';
+import { canCount, MAX_COUNT, MIN_COUNT, plausibleColor } from './vocab/grammar';
+import { DetectedVocabItem, PlacedVocabItem, VocabEntry, VocabRegion } from '../types/vocab';
 
 // Das Objekterkennungsmodell (EfficientDet-Lite2) liefert unterhalb dieser
 // Schwelle zu oft Fehltreffer. Flächen und Szenen-Labels filtert bereits die
 // native Seite, hier daher keine zweite, rohe Schwelle.
 const MIN_OBJECT_CONFIDENCE = 0.5;
+// Treffer zwischen dieser und der obigen Schwelle machen eine Anzahl
+// unsicher ("zwei Personen" - oder doch drei?).
+const MIN_RAW_OBJECT_CONFIDENCE = 0.3;
 // Mehr Marker würden ein normales Foto schnell unübersichtlich machen.
 const MAX_MARKERS_PER_PHOTO = 6;
 const MAX_CHIPS_PER_PHOTO = 6;
 
-// shownThisRound: Vokabeln, die in dieser Runde schon auf einem früheren Foto
-// vorkamen - sie rücken nach hinten, damit bei begrenzten Plätzen neue Wörter
-// zum Zug kommen statt auf jedem Foto wieder "Person".
-export async function detectVocabInPhoto(
-  localUri: string,
-  shownThisRound: ReadonlySet<string> = new Set()
-): Promise<DetectedVocabItem[]> {
-  let objects: Awaited<ReturnType<typeof detectObjects>> = [];
+// Rohe Treffer der nativen Erkennung - oder [] bei einem Fehler.
+export async function detectRawHits(localUri: string): Promise<ImageObjectLabel[]> {
   try {
-    objects = await detectObjects(localUri);
+    return await detectObjects(localUri);
   } catch (error) {
     console.error('Objekterkennung für Vokabel-Spiel fehlgeschlagen:', error);
     return [];
   }
+}
 
-  const matches = objects.flatMap((object) => {
+// Anzahl gleicher Dinge, nur wenn sie eindeutig ist: alle Treffer sicher
+// und keiner im Graubereich.
+function countFor(entry: VocabEntry, hits: ImageObjectLabel[]): number | null {
+  if (!canCount(entry)) return null;
+  let sure = 0;
+  for (const hit of hits) {
+    if (hit.source !== 'object' || hit.confidence < MIN_RAW_OBJECT_CONFIDENCE) continue;
+    if (matchVocabEntry(hit.identifier)?.key !== entry.key) continue;
+    if (hit.confidence < MIN_OBJECT_CONFIDENCE) return null;
+    sure += 1;
+  }
+  return sure >= MIN_COUNT && sure <= MAX_COUNT ? sure : null;
+}
+
+// Wandelt die rohen Treffer in Vokabeln um: höchstens eine je Wort, mit
+// Position (Marker auf dem Foto) oder ohne (Wort unter dem Foto).
+// shownThisRound: Vokabeln, die in dieser Runde schon auf einem früheren Foto
+// vorkamen - sie rücken nach hinten, damit bei begrenzten Plätzen neue Wörter
+// zum Zug kommen statt auf jedem Foto wieder "Person".
+export function vocabFromHits(
+  hits: ImageObjectLabel[],
+  shownThisRound: ReadonlySet<string> = new Set()
+): DetectedVocabItem[] {
+  const matches = hits.flatMap((object) => {
     if (object.source === 'object' && object.confidence < MIN_OBJECT_CONFIDENCE) return [];
     const entry = matchVocabEntry(object.identifier);
     return entry ? [{ object, entry }] : [];
   });
-  // Array.prototype.sort ist stabil: innerhalb beider Gruppen bleibt die
-  // native Reihenfolge (Objekte vor Szenen, jeweils nach Konfidenz) erhalten.
+  // Array.prototype.sort ist stabil: die native Reihenfolge (Objekte,
+  // Flächen, Szenen, jeweils nach Konfidenz) bleibt sonst erhalten.
   matches.sort(
     (a, b) => Number(shownThisRound.has(a.entry.key)) - Number(shownThisRound.has(b.entry.key))
   );
@@ -49,6 +72,8 @@ export async function detectVocabInPhoto(
   for (const { object, entry } of matches) {
     if (seenKeys.has(entry.key)) continue;
 
+    const color = plausibleColor(entry, nameColor(object.color));
+    const count = countFor(entry, hits);
     // Szenen-Labels ("scene") haben nie eine verlässliche Position - ältere
     // App-Versionen schätzten sie über Bildfenster, das lag zu oft daneben
     // (z. B. "Meer" auf dem Land). Solche Wörter erscheinen unter dem Foto.
@@ -60,6 +85,8 @@ export async function detectVocabInPhoto(
       if (positioned.length >= MAX_MARKERS_PER_PHOTO) continue;
       positioned.push({
         entry,
+        color,
+        count,
         region: {
           x: object.x,
           y: object.y,
@@ -70,12 +97,19 @@ export async function detectVocabInPhoto(
       });
     } else {
       if (unpositioned.length >= MAX_CHIPS_PER_PHOTO) continue;
-      unpositioned.push({ entry, region: null });
+      unpositioned.push({ entry, color: null, count: null, region: null });
     }
     seenKeys.add(entry.key);
   }
 
   return [...positioned, ...unpositioned];
+}
+
+export async function detectVocabInPhoto(
+  localUri: string,
+  shownThisRound: ReadonlySet<string> = new Set()
+): Promise<DetectedVocabItem[]> {
+  return vocabFromHits(await detectRawHits(localUri), shownThisRound);
 }
 
 // Mindestabstand zwischen zwei Markern, gemessen in Fotobreiten - etwas mehr
@@ -158,7 +192,7 @@ export function placeVocabMarkers(items: DetectedVocabItem[], aspectRatio: numbe
 
   return items.map((item) => {
     const region = item.region;
-    if (!region) return { entry: item.entry, marker: null };
+    if (!region) return { entry: item.entry, marker: null, color: item.color, count: item.count };
 
     // Ein Punkt aus der Segmentierung liegt schon auf der Fläche selbst (auch
     // beim Tisch auf der Tischplatte, nicht auf der Vase darauf).
@@ -176,6 +210,6 @@ export function placeVocabMarkers(items: DetectedVocabItem[], aspectRatio: numbe
       null;
 
     if (marker) placed.push(marker);
-    return { entry: item.entry, marker };
+    return { entry: item.entry, marker, color: item.color, count: item.count };
   });
 }

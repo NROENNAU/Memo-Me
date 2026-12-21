@@ -14,7 +14,7 @@
 // - die Labels von Apples Bildklassifikation (klein geschrieben mit
 //   Unterstrich, z. B. "palm_tree"),
 // - die Labels von ML Kits Bildklassifikation (z. B. "Palm tree").
-import { VocabEntry } from '../types/vocab';
+import { VocabCategory, VocabEntry } from '../types/vocab';
 import { ACTIVITY_VOCAB } from './vocab/activities';
 import { ANIMAL_VOCAB } from './vocab/animals';
 import { FOOD_VOCAB } from './vocab/food';
@@ -24,16 +24,26 @@ import { PEOPLE_VOCAB } from './vocab/people';
 import { PLACE_VOCAB } from './vocab/places';
 import { TRANSPORT_VOCAB } from './vocab/transport';
 
+function withCategory(entries: VocabEntry[], category: VocabCategory): VocabEntry[] {
+  return entries.map((entry) => ({ ...entry, category }));
+}
+
 export const VOCAB_ENTRIES: VocabEntry[] = [
-  ...PEOPLE_VOCAB,
-  ...ANIMAL_VOCAB,
-  ...NATURE_VOCAB,
-  ...PLACE_VOCAB,
-  ...HOME_VOCAB,
-  ...FOOD_VOCAB,
-  ...ACTIVITY_VOCAB,
-  ...TRANSPORT_VOCAB,
+  ...withCategory(PEOPLE_VOCAB, 'people'),
+  ...withCategory(ANIMAL_VOCAB, 'animals'),
+  ...withCategory(NATURE_VOCAB, 'nature'),
+  ...withCategory(PLACE_VOCAB, 'places'),
+  ...withCategory(HOME_VOCAB, 'home'),
+  ...withCategory(FOOD_VOCAB, 'food'),
+  ...withCategory(ACTIVITY_VOCAB, 'activities'),
+  ...withCategory(TRANSPORT_VOCAB, 'transport'),
 ];
+
+const ENTRIES_BY_KEY = new Map(VOCAB_ENTRIES.map((entry) => [entry.key, entry]));
+
+export function getVocabEntry(key: string): VocabEntry | undefined {
+  return ENTRIES_BY_KEY.get(key);
+}
 
 // Kleinbuchstaben, Unterstriche/Bindestriche als Leerzeichen, doppelte
 // Leerzeichen zusammengefasst - so passt Apples "palm_tree" zum Alias

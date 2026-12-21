@@ -1,11 +1,11 @@
 // Zwischenschritt nach der Fotoquellen-Auswahl: welches Spiel gespielt wird,
 // mit wie vielen Spielern - 1 Spieler löst allein, 2 Spieler spielen
 // abwechselnd gegeneinander, jeweils mit eigenem Namen für die Punkteanzeige
-// im Spiel (gilt nur für Memory) - und je nach Spiel die passende
-// Zusatz-Konfiguration: bei Memory die Rastergröße (begrenzt auf das, was
-// Fotoquelle und Bildschirm hergeben), bei Vokabeln die Sprachen und die
-// Anzahl der Fotos pro Runde.
-import React, { useEffect, useState } from 'react';
+// im Spiel - und je nach Spiel die passende Zusatz-Konfiguration: bei Memory
+// die Rastergröße (begrenzt auf das, was Fotoquelle und Bildschirm hergeben),
+// bei Vokabeln Sprachen, Rundenziel und Thema, dazu Level, Tagesserie,
+// Vokabelbuch und das Tagesfoto.
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,11 +20,20 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { GameId, MemoryPlayer } from '../types/games';
+import { GameId, MemoryPlayer, VocabGoal } from '../types/games';
 import { RootStackParamList } from '../types/navigation';
 import { getProfile } from '../db/profileRepository';
-import { LANGUAGE_OPTIONS, LanguageCode } from '../types/vocab';
+import { LANGUAGE_OPTIONS, LanguageCode, VOCAB_THEME_OPTIONS, VocabTheme } from '../types/vocab';
+import {
+  currentStreak,
+  getDailyPhotoAssetId,
+  levelForXp,
+  loadProgressMap,
+  loadStats,
+  MASTERED_STAGE,
+} from '../services/vocabProgress';
 import {
   BOARD_HORIZONTAL_PADDING,
   CANDIDATE_GRID_SIZES,
@@ -49,10 +58,22 @@ const GAMES: GameOption[] = [
 ];
 
 type PlayerCount = 1 | 2;
-// Wie viele Fotos eine Vokabel-Runde zeigt - 10 ist für "mal eben
-// zwischendurch" eine gute Standardlänge, lässt sich aber frei anpassen.
-const PHOTO_COUNT_OPTIONS = [5, 10, 15, 20];
-const DEFAULT_VOCAB_PHOTO_COUNT = 10;
+// Rundenziel fürs Vokabelspiel: entweder eine feste Anzahl Fotos oder so
+// lange, bis eine Anzahl neuer Wörter gelernt ist.
+const VOCAB_GOAL_OPTIONS: { label: string; goal: VocabGoal }[] = [
+  { label: '10 Fotos', goal: { type: 'photos', count: 10 } },
+  { label: '20 Fotos', goal: { type: 'photos', count: 20 } },
+  { label: '5 neue Wörter', goal: { type: 'newWords', count: 5 } },
+  { label: '10 neue Wörter', goal: { type: 'newWords', count: 10 } },
+];
+
+interface VocabOverview {
+  level: { level: number; current: number; needed: number };
+  streak: number;
+  practicing: number;
+  mastered: number;
+  dailyDone: boolean;
+}
 
 export function GameSelectionScreen({ route, navigation }: Props) {
   const { source } = route.params;
@@ -105,7 +126,38 @@ export function GameSelectionScreen({ route, navigation }: Props) {
   const [isProfileLoading, setIsProfileLoading] = useState(true);
   const [vocabHomeLanguage, setVocabHomeLanguage] = useState<LanguageCode>('de');
   const [vocabTargetLanguages, setVocabTargetLanguages] = useState<LanguageCode[]>(['en']);
-  const [vocabPhotoCount, setVocabPhotoCount] = useState(DEFAULT_VOCAB_PHOTO_COUNT);
+  const [vocabGoalIndex, setVocabGoalIndex] = useState(0);
+  const [vocabTheme, setVocabTheme] = useState<VocabTheme>('all');
+  const [vocabOverview, setVocabOverview] = useState<VocabOverview | null>(null);
+
+  // Level, Serie und Lernstand - bei jeder Rückkehr auf diesen Screen neu,
+  // damit nach einer Runde die frischen Werte dastehen.
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+      Promise.all([loadStats(), loadProgressMap(), getDailyPhotoAssetId()])
+        .then(([stats, progress, daily]) => {
+          if (!isActive) return;
+          const bestStage = new Map<string, number>();
+          for (const entry of progress.values()) {
+            bestStage.set(entry.key, Math.max(bestStage.get(entry.key) ?? 0, entry.stage));
+          }
+          let mastered = 0;
+          for (const stage of bestStage.values()) if (stage >= MASTERED_STAGE) mastered += 1;
+          setVocabOverview({
+            level: levelForXp(stats.xp),
+            streak: currentStreak(stats),
+            practicing: bestStage.size - mastered,
+            mastered,
+            dailyDone: daily.done,
+          });
+        })
+        .catch((error) => console.error('Vokabel-Statistik konnte nicht geladen werden:', error));
+      return () => {
+        isActive = false;
+      };
+    }, [])
+  );
 
   useEffect(() => {
     let isActive = true;
@@ -139,26 +191,35 @@ export function GameSelectionScreen({ route, navigation }: Props) {
     });
   }
 
+  function buildPlayers(): MemoryPlayer[] {
+    const players: MemoryPlayer[] = [{ name: player1Name.trim() || 'Spieler 1' }];
+    if (playerCount === 2) {
+      players.push({ name: player2Name.trim() || 'Spieler 2' });
+    }
+    return players;
+  }
+
+  function startVocab(isDaily: boolean) {
+    if (isProfileLoading || vocabTargetLanguages.length === 0) return;
+    navigation.navigate('VocabGame', {
+      source,
+      homeLanguage: vocabHomeLanguage,
+      targetLanguages: vocabTargetLanguages,
+      players: isDaily ? buildPlayers().slice(0, 1) : buildPlayers(),
+      goal: VOCAB_GOAL_OPTIONS[vocabGoalIndex].goal,
+      theme: isDaily ? 'all' : vocabTheme,
+      isDaily,
+    });
+  }
+
   function handleStart() {
     if (selectedGame === 'memory') {
       if (gridSize === null) return;
-      const players: MemoryPlayer[] = [{ name: player1Name.trim() || 'Spieler 1' }];
-      if (playerCount === 2) {
-        players.push({ name: player2Name.trim() || 'Spieler 2' });
-      }
-      navigation.navigate('MemoryGame', { source, players, gridSize });
+      navigation.navigate('MemoryGame', { source, players: buildPlayers(), gridSize });
       return;
     }
 
-    if (selectedGame === 'vocab') {
-      if (isProfileLoading || vocabTargetLanguages.length === 0) return;
-      navigation.navigate('VocabGame', {
-        source,
-        homeLanguage: vocabHomeLanguage,
-        targetLanguages: vocabTargetLanguages,
-        photoCount: vocabPhotoCount,
-      });
-    }
+    if (selectedGame === 'vocab') startVocab(false);
   }
 
   const isMemorySelected = selectedGame === 'memory';
@@ -270,7 +331,7 @@ export function GameSelectionScreen({ route, navigation }: Props) {
             </View>
           )}
 
-          {isMemorySelected && (
+          {(isMemorySelected || (isVocabSelected && !isProfileLoading)) && (
             <View style={styles.playerSection}>
               <Text style={styles.sectionLabel}>Spieleranzahl</Text>
               <View style={styles.segmentRow}>
@@ -313,6 +374,11 @@ export function GameSelectionScreen({ route, navigation }: Props) {
                   accessibilityLabel="Name von Spieler 2"
                   returnKeyType="done"
                 />
+              )}
+              {isVocabSelected && playerCount === 2 && (
+                <Text style={styles.gridHintText}>
+                  Ihr spielt abwechselnd um Punkte. Der Lernstand im Vokabelbuch zählt für Spieler 1.
+                </Text>
               )}
             </View>
           )}
@@ -373,27 +439,108 @@ export function GameSelectionScreen({ route, navigation }: Props) {
                   </View>
 
                   <View>
-                    <Text style={styles.sectionLabel}>Anzahl Fotos</Text>
-                    <View style={styles.gridChipRow}>
-                      {PHOTO_COUNT_OPTIONS.map((count) => {
-                        const isSelected = vocabPhotoCount === count;
+                    <Text style={styles.sectionLabel}>Rundenziel</Text>
+                    <View style={styles.languageChipRow}>
+                      {VOCAB_GOAL_OPTIONS.map((option, index) => {
+                        const isActive = vocabGoalIndex === index;
                         return (
                           <Pressable
-                            key={count}
-                            style={[styles.gridChip, isSelected && styles.gridChipSelected]}
-                            onPress={() => setVocabPhotoCount(count)}
+                            key={option.label}
+                            style={[styles.languageChip, isActive && styles.languageChipActive]}
+                            onPress={() => setVocabGoalIndex(index)}
                             accessibilityRole="button"
-                            accessibilityLabel={`${count} Fotos`}
-                            accessibilityState={{ selected: isSelected }}
+                            accessibilityLabel={`Rundenziel ${option.label}`}
+                            accessibilityState={{ selected: isActive }}
                           >
-                            <Text style={[styles.gridChipTitle, isSelected && styles.gridChipTitleSelected]}>
-                              {count}
+                            <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
+                              {option.label}
                             </Text>
                           </Pressable>
                         );
                       })}
                     </View>
                   </View>
+
+                  <View>
+                    <Text style={styles.sectionLabel}>Thema</Text>
+                    <View style={styles.languageChipRow}>
+                      {VOCAB_THEME_OPTIONS.map((option) => {
+                        const isActive = vocabTheme === option.id;
+                        return (
+                          <Pressable
+                            key={option.id}
+                            style={[styles.languageChip, isActive && styles.languageChipActive]}
+                            onPress={() => setVocabTheme(option.id)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Thema ${option.label}`}
+                            accessibilityState={{ selected: isActive }}
+                          >
+                            <Text style={[styles.languageChipText, isActive && styles.languageChipTextActive]}>
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  {vocabOverview && (
+                    <View style={styles.statsCard}>
+                      <View style={styles.statsRow}>
+                        <Text style={styles.statsLevel}>Level {vocabOverview.level.level}</Text>
+                        <Text style={styles.statsMeta}>
+                          <Ionicons name="flame" size={14} color={colors.danger} /> {vocabOverview.streak}{' '}
+                          {vocabOverview.streak === 1 ? 'Tag' : 'Tage'}
+                        </Text>
+                      </View>
+                      <View style={styles.statsBar}>
+                        <View
+                          style={[
+                            styles.statsBarFill,
+                            {
+                              width: `${Math.round(
+                                (vocabOverview.level.current / Math.max(1, vocabOverview.level.needed)) * 100
+                              )}%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={styles.statsMeta}>
+                        {vocabOverview.practicing} Wörter in Übung · {vocabOverview.mastered} sitzen
+                      </Text>
+                      <View style={styles.statsButtons}>
+                        <Pressable
+                          style={styles.statsButton}
+                          onPress={() =>
+                            navigation.navigate('VocabBook', {
+                              homeLanguage: vocabHomeLanguage,
+                              targetLanguages: vocabTargetLanguages,
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Vokabelbuch öffnen"
+                        >
+                          <Ionicons name="book-outline" size={18} color={colors.primary} />
+                          <Text style={styles.statsButtonText}>Vokabelbuch</Text>
+                        </Pressable>
+                        <Pressable
+                          style={[styles.statsButton, vocabOverview.dailyDone && styles.statsButtonDone]}
+                          onPress={() => startVocab(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Tagesfoto spielen"
+                        >
+                          <Ionicons
+                            name={vocabOverview.dailyDone ? 'checkmark-circle' : 'sunny-outline'}
+                            size={18}
+                            color={vocabOverview.dailyDone ? colors.success : colors.primary}
+                          />
+                          <Text style={styles.statsButtonText}>
+                            {vocabOverview.dailyDone ? 'Tagesfoto ✓' : 'Tagesfoto ×2'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
                 </>
               )}
             </View>
@@ -416,6 +563,59 @@ export function GameSelectionScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  statsCard: {
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primarySoft,
+    gap: spacing.sm,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  statsLevel: {
+    ...typography.heading,
+    fontSize: 18,
+    color: colors.textPrimary,
+  },
+  statsMeta: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    fontWeight: '600',
+  },
+  statsBar: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
+  statsBarFill: {
+    height: '100%',
+    backgroundColor: colors.primary,
+  },
+  statsButtons: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  statsButton: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: spacing.xs,
+    minHeight: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  statsButtonDone: {
+    opacity: 0.75,
+  },
+  statsButtonText: {
+    ...typography.button,
+    fontSize: 14,
+    color: colors.textPrimary,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.surface,

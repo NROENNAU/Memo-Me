@@ -13,9 +13,12 @@ interface VocabCardProps {
   entry: VocabEntry;
   homeLanguage: LanguageCode;
   targetLanguages: LanguageCode[];
+  // Wahre Sätze über das konkrete Foto ("Der Himmel ist blau.") - werden
+  // zuerst gezeigt, vor den allgemeinen Beispielsätzen.
+  photoSentences?: Record<LanguageCode, string>[];
 }
 
-function speak(text: string, language: LanguageCode) {
+export function speak(text: string, language: LanguageCode) {
   // Vorherige Ausgabe abbrechen, damit sich bei schnellem Antippen nichts
   // überlappt.
   Speech.stop();
@@ -26,12 +29,20 @@ function randomIndex(length: number): number {
   return Math.floor(Math.random() * length);
 }
 
-export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardProps) {
-  const home = entry.translations[homeLanguage];
+export function VocabCard({ entry, homeLanguage, targetLanguages, photoSentences = [] }: VocabCardProps) {
+  const photoCount = photoSentences.length;
+  function examplesIn(language: LanguageCode): string[] {
+    return [...photoSentences.map((sentence) => sentence[language]), ...entry.translations[language].examples];
+  }
+  const home = { word: entry.translations[homeLanguage].word, examples: examplesIn(homeLanguage) };
   const exampleCount = home.examples.length;
-  // Neuer Zufallssatz pro Eintrag: der Aufrufer setzt key={entry.key}, damit
-  // die Karte beim Wechsel der Vokabel neu startet.
-  const [exampleIndex, setExampleIndex] = useState(() => randomIndex(exampleCount));
+  // Satz über das Foto zuerst, sonst ein zufälliger Beispielsatz. Der
+  // Aufrufer setzt key={entry.key}, damit die Karte beim Wechsel der Vokabel
+  // neu startet.
+  const [exampleIndex, setExampleIndex] = useState(() =>
+    photoCount > 0 ? 0 : randomIndex(exampleCount)
+  );
+  const isPhotoSentence = exampleIndex < photoCount;
 
   function showNextExample() {
     setExampleIndex((index) => (index + 1) % exampleCount);
@@ -55,12 +66,13 @@ export function VocabCard({ entry, homeLanguage, targetLanguages }: VocabCardPro
             </Pressable>
           )}
         </View>
+        {isPhotoSentence && <Text style={styles.photoLabel}>Auf deinem Foto</Text>}
         <Text style={styles.example}>{home.examples[exampleIndex]}</Text>
       </View>
 
       {targetLanguages.map((language) => {
         const translation = entry.translations[language];
-        const example = translation.examples[exampleIndex];
+        const example = examplesIn(language)[exampleIndex];
         return (
           <View key={language} style={styles.targetBlock}>
             <View style={styles.targetHeader}>
@@ -145,6 +157,12 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '800',
     color: colors.primary,
+  },
+  photoLabel: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
   example: {
     ...typography.body,

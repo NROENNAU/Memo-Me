@@ -12,6 +12,8 @@ struct SegmentRegion {
   // Radius des größten Kreises, der um (x, y) noch ganz im Bereich liegt -
   // normalisiert auf die Fotobreite bzw. -höhe.
   let inscribedRadius: Double
+  // Rasterzellen, die wirklich zur Fläche gehören (für ihre Farbe).
+  let cells: [Int]
 }
 
 // Reine Rechenlogik ohne Abhängigkeit von Vision/TFLite, damit sie sich
@@ -21,6 +23,9 @@ enum RegionAnalysis {
   // Gewichte der 3-4-Chamfer-Distanz: gerader Schritt 3, diagonaler Schritt 4.
   private static let straightStep = 3
   private static let diagonalStep = 4
+  // Lücken bis zu dieser Breite (in Rasterzellen) werden geschlossen - z. B.
+  // kahle Äste vor dem Himmel, die ihn sonst in viele kleine Stücke teilen.
+  private static let closingRadius = 2
 
   // classMap: Klassenindex je Rasterzelle, zeilenweise von oben links,
   // gridSize x gridSize Zellen. groups: Klassen, die zu einer Fläche
@@ -42,22 +47,28 @@ enum RegionAnalysis {
       let classIds = Set(group.compactMap { classNames.firstIndex(of: $0) })
       if classIds.isEmpty { continue }
       let mask = classMap.map { classIds.contains($0) }
-      guard let component = largestComponent(mask: mask, gridSize: gridSize),
-        component.count >= minCells
-      else { continue }
+      if mask.filter({ $0 }).count < minCells { continue }
+      let closedMask = close(mask: mask, gridSize: gridSize)
+      guard let component = largestComponent(mask: closedMask, gridSize: gridSize) else { continue }
+      // Nur Zellen, die wirklich zur Fläche gehören - die geschlossenen
+      // Lücken (Äste usw.) zählen weder zur Größe noch zur Farbe.
+      let ownCells = component.filter { mask[$0] }
+      guard ownCells.count >= minCells else { continue }
 
       var inComponent = [Bool](repeating: false, count: cellCount)
+      for cell in component {
+        inComponent[cell] = true
+      }
       var sumX = 0.0
       var sumY = 0.0
       var countsByClass: [Int: Int] = [:]
-      for cell in component {
-        inComponent[cell] = true
+      for cell in ownCells {
         sumX += Double(cell % gridSize)
         sumY += Double(cell / gridSize)
         countsByClass[classMap[cell], default: 0] += 1
       }
-      let centroidX = sumX / Double(component.count)
-      let centroidY = sumY / Double(component.count)
+      let centroidX = sumX / Double(ownCells.count)
+      let centroidY = sumY / Double(ownCells.count)
 
       // Bei Gleichstand gewinnt die Klasse, die in der Gruppe zuerst steht.
       var labelId = -1
@@ -77,10 +88,10 @@ enum RegionAnalysis {
       // davor, auch wenn die Fläche gebogen oder gelöchert ist. Bei
       // Gleichstand der Punkt, der am nächsten an ihrem Schwerpunkt liegt.
       let distances = chamferDistances(mask: inComponent, gridSize: gridSize)
-      var bestCell = component[0]
+      var bestCell = ownCells[0]
       var bestDistance = -1
       var bestCentroidOffset = Double.greatestFiniteMagnitude
-      for cell in component {
+      for cell in ownCells {
         let distance = distances[cell]
         let dx = Double(cell % gridSize) - centroidX
         let dy = Double(cell / gridSize) - centroidY
@@ -95,15 +106,54 @@ enum RegionAnalysis {
       regions.append(
         SegmentRegion(
           label: classNames[labelId],
-          areaFraction: Double(component.count) / Double(cellCount),
+          areaFraction: Double(ownCells.count) / Double(cellCount),
           x: (Double(bestCell % gridSize) + 0.5) / Double(gridSize),
           y: (Double(bestCell / gridSize) + 0.5) / Double(gridSize),
-          inscribedRadius: Double(bestDistance) / Double(straightStep) / Double(gridSize)
+          inscribedRadius: Double(bestDistance) / Double(straightStep) / Double(gridSize),
+          cells: ownCells
         )
       )
     }
 
     return regions.sorted { $0.areaFraction > $1.areaFraction }
+  }
+
+  // Morphologisches Schließen: erst ausdehnen, dann wieder schrumpfen. Zellen
+  // außerhalb des Rasters zählen beim Schrumpfen als Teil der Maske, damit
+  // Flächen am Fotorand (Himmel oben) nicht angefressen werden.
+  private static func close(mask: [Bool], gridSize: Int) -> [Bool] {
+    var result = mask
+    for _ in 0..<closingRadius {
+      result = morph(result, gridSize: gridSize, grow: true)
+    }
+    for _ in 0..<closingRadius {
+      result = morph(result, gridSize: gridSize, grow: false)
+    }
+    return zip(result, mask).map { $0 || $1 }
+  }
+
+  // grow: Zelle wird gesetzt, wenn ein Nachbar (8er) gesetzt ist.
+  // sonst: Zelle bleibt nur, wenn alle Nachbarn im Raster gesetzt sind.
+  private static func morph(_ mask: [Bool], gridSize: Int, grow: Bool) -> [Bool] {
+    var result = mask
+    for row in 0..<gridSize {
+      for col in 0..<gridSize {
+        var any = false
+        var all = true
+        for dy in -1...1 {
+          for dx in -1...1 {
+            let r = row + dy
+            let c = col + dx
+            guard r >= 0, r < gridSize, c >= 0, c < gridSize else { continue }
+            let value = mask[r * gridSize + c]
+            any = any || value
+            all = all && value
+          }
+        }
+        result[row * gridSize + col] = grow ? any : all
+      }
+    }
+    return result
   }
 
   // Größte zusammenhängende Teilfläche (4er-Nachbarschaft) - verstreute

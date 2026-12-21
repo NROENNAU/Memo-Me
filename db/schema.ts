@@ -96,3 +96,52 @@ CREATE TABLE IF NOT EXISTS Gesichter (
   erstellt_am INTEGER NOT NULL                   -- Zeitpunkt der Eingabe (Unix-Millisekunden)
 );
 `;
+
+// Tabelle "VokabelFortschritt": Lernstand je Wort und Ziel-Sprache fürs
+// Vokabelspiel (Lernkartei-Prinzip, siehe services/vocabProgress.ts).
+export const CREATE_VOKABEL_FORTSCHRITT_TABLE = `
+CREATE TABLE IF NOT EXISTS VokabelFortschritt (
+  wort TEXT NOT NULL,              -- Schlüssel des Wörterbucheintrags
+  sprache TEXT NOT NULL,           -- Ziel-Sprache (en, ru, ...)
+  stufe INTEGER NOT NULL,          -- 1 = gerade gelernt ... 5 = sitzt sicher
+  faellig_am INTEGER NOT NULL,     -- nächste Abfrage ab (Unix-Millisekunden)
+  richtig INTEGER NOT NULL,
+  falsch INTEGER NOT NULL,
+  zuerst_gesehen INTEGER NOT NULL,
+  zuletzt_geuebt INTEGER,
+  foto_uri TEXT,                   -- Foto, auf dem das Wort gelernt wurde
+  marker_x REAL,
+  marker_y REAL,
+  PRIMARY KEY (wort, sprache)
+);
+`;
+
+// Tabelle "VokabelFotoAnalyse": Ergebnis der Bilderkennung je Foto, damit
+// die Fotoauswahl (Fotos mit neuen Wörtern zuerst) nicht jedes Mal alle
+// Fotos neu analysieren muss.
+export const CREATE_VOKABEL_FOTO_ANALYSE_TABLE = `
+CREATE TABLE IF NOT EXISTS VokabelFotoAnalyse (
+  asset_id TEXT PRIMARY KEY,
+  uri TEXT NOT NULL,
+  version INTEGER NOT NULL,        -- Stand der Erkennung; ältere werden neu analysiert
+  ist_muell INTEGER NOT NULL,
+  treffer TEXT NOT NULL,           -- rohe Treffer von detectObjects als JSON
+  seitenverhaeltnis REAL NOT NULL,
+  analysiert_am INTEGER NOT NULL,
+  zuletzt_gezeigt INTEGER
+);
+`;
+
+// Tabelle "VokabelStatistik": Erfahrungspunkte, Tagesserie und Tagesfoto
+// (genau eine Zeile, id = 1).
+export const CREATE_VOKABEL_STATISTIK_TABLE = `
+CREATE TABLE IF NOT EXISTS VokabelStatistik (
+  id INTEGER PRIMARY KEY,
+  xp INTEGER NOT NULL,
+  serie INTEGER NOT NULL,          -- Tage in Folge mit mindestens einer Runde
+  letzter_spieltag TEXT,           -- YYYY-MM-DD (lokale Zeit)
+  tagesfoto_tag TEXT,
+  tagesfoto_asset TEXT,
+  tagesfoto_erledigt INTEGER NOT NULL
+);
+`;

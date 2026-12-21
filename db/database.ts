@@ -9,6 +9,9 @@ import {
   CREATE_PROFIL_TABLE,
   CREATE_FOTO_KLASSIFIKATION_TABLE,
   CREATE_GESICHTER_TABLE,
+  CREATE_VOKABEL_FORTSCHRITT_TABLE,
+  CREATE_VOKABEL_FOTO_ANALYSE_TABLE,
+  CREATE_VOKABEL_STATISTIK_TABLE,
 } from './schema';
 
 const DATABASE_NAME = 'memo-me.db';
@@ -58,4 +61,7 @@ export async function initDatabase(): Promise<void> {
   await ensureColumn(database, 'Profil', 'ziel_sprachen', 'TEXT');
   await database.execAsync(CREATE_FOTO_KLASSIFIKATION_TABLE);
   await database.execAsync(CREATE_GESICHTER_TABLE);
+  await database.execAsync(CREATE_VOKABEL_FORTSCHRITT_TABLE);
+  await database.execAsync(CREATE_VOKABEL_FOTO_ANALYSE_TABLE);
+  await database.execAsync(CREATE_VOKABEL_STATISTIK_TABLE);
 }

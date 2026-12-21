@@ -8,3 +8,7 @@ export type GameId = 'memory' | 'vocab';
 export interface MemoryPlayer {
   name: string;
 }
+
+// Wann eine Vokabel-Runde endet: nach einer Anzahl Fotos oder sobald eine
+// Anzahl neuer Wörter gelernt ist.
+export type VocabGoal = { type: 'photos'; count: number } | { type: 'newWords'; count: number };

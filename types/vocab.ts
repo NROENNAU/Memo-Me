@@ -49,7 +49,54 @@ export interface VocabEntry {
   key: string;
   aliases: string[];
   translations: Record<LanguageCode, VocabTranslation>;
+  // Themenbereich (aus der Datei unter services/vocab/, in der er steht).
+  category?: VocabCategory;
 }
+
+export type VocabCategory =
+  | 'people'
+  | 'animals'
+  | 'nature'
+  | 'places'
+  | 'home'
+  | 'food'
+  | 'activities'
+  | 'transport';
+
+// Themenrunden: nur Fotos, auf denen mindestens ein Wort aus diesem Bereich
+// vorkommt. 'all' = ohne Einschränkung.
+export type VocabTheme = 'all' | VocabCategory;
+
+export const VOCAB_THEME_OPTIONS: { id: VocabTheme; label: string }[] = [
+  { id: 'all', label: 'Alles' },
+  { id: 'nature', label: 'Natur' },
+  { id: 'places', label: 'Stadt & Orte' },
+  { id: 'transport', label: 'Unterwegs' },
+  { id: 'home', label: 'Zuhause' },
+  { id: 'food', label: 'Essen & Trinken' },
+  { id: 'animals', label: 'Tiere' },
+  { id: 'people', label: 'Menschen' },
+  { id: 'activities', label: 'Freizeit' },
+];
+
+// Farbe einer Fläche/eines Gegenstands, aus den Pixeln bestimmt.
+export type ColorName =
+  | 'black'
+  | 'white'
+  | 'grey'
+  | 'red'
+  | 'orange'
+  | 'yellow'
+  | 'green'
+  | 'lightblue'
+  | 'blue'
+  | 'turquoise'
+  | 'purple'
+  | 'pink'
+  | 'brown';
+
+// Grobe Lage im Foto (nur, wenn sie eindeutig ist).
+export type PhotoPosition = 'left' | 'right' | 'top' | 'bottom';
 
 // Bereich im Foto, in dem eine Vokabel erkannt wurde: die echte Begrenzung
 // eines erkannten Objekts oder das Bildfenster, in dem ein Szenen-Label am
@@ -70,6 +117,10 @@ export interface VocabRegion {
 export interface DetectedVocabItem {
   entry: VocabEntry;
   region: VocabRegion | null;
+  // Farbe, nur wenn sie für dieses Wort plausibel und eindeutig ist.
+  color?: ColorName | null;
+  // Anzahl gleicher Dinge im Foto, nur wenn sie eindeutig ist (2-6).
+  count?: number | null;
 }
 
 // Endgültiger Platz des Markers auf dem Foto (siehe placeVocabMarkers) -
@@ -77,4 +128,26 @@ export interface DetectedVocabItem {
 export interface PlacedVocabItem {
   entry: VocabEntry;
   marker: { x: number; y: number } | null;
+  color?: ColorName | null;
+  count?: number | null;
 }
+
+// Lernstand eines Worts in einer Ziel-Sprache (Lernkartei-Prinzip):
+// 1 = gerade gelernt, mit jeder richtigen, fälligen Antwort eine Stufe höher
+// (größerer Abstand bis zur nächsten Abfrage), bei einem Fehler zurück auf 1.
+export interface VocabProgress {
+  key: string;
+  language: LanguageCode;
+  stage: number;
+  dueAt: number;
+  correctCount: number;
+  wrongCount: number;
+  firstSeenAt: number;
+  lastPracticedAt: number | null;
+  // Foto, auf dem das Wort zuerst gelernt wurde (fürs Vokabelbuch).
+  photoUri: string | null;
+  markerX: number | null;
+  markerY: number | null;
+}
+
+export type VocabStatus = 'new' | 'practicing' | 'mastered';

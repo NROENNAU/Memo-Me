@@ -94,6 +94,38 @@ private func rgbBytes(of cgImage: CGImage, size: Int) -> [UInt8]? {
 
 // Kopiert statt die Bytes direkt umzudeuten - Data garantiert keine
 // passende Speicherausrichtung für Float.
+// Mittlere Farbe (RGB 0-255) an den gegebenen Pixeln eines size x size
+// großen RGB-Puffers - für Farbwörter ("der blaue Himmel").
+private func averageColor(_ rgb: [UInt8], size: Int, pixels: [(row: Int, col: Int)]) -> [Int]? {
+  guard !pixels.isEmpty else { return nil }
+  var sums = [0, 0, 0]
+  for pixel in pixels {
+    let index = (pixel.row * size + pixel.col) * 3
+    guard index + 2 < rgb.count else { continue }
+    sums[0] += Int(rgb[index])
+    sums[1] += Int(rgb[index + 1])
+    sums[2] += Int(rgb[index + 2])
+  }
+  return sums.map { Int((Double($0) / Double(pixels.count)).rounded()) }
+}
+
+// Stichproben im mittleren Teil einer Begrenzung (der Rand gehört oft
+// schon zum Hintergrund).
+private func centerSamples(size: Int, xMin: Double, yMin: Double, xMax: Double, yMax: Double) -> [(row: Int, col: Int)] {
+  let steps = 12
+  let insetX = (xMax - xMin) * 0.3
+  let insetY = (yMax - yMin) * 0.3
+  var samples: [(row: Int, col: Int)] = []
+  for i in 0..<steps {
+    for j in 0..<steps {
+      let x = xMin + insetX + (xMax - xMin - 2 * insetX) * (Double(j) + 0.5) / Double(steps)
+      let y = yMin + insetY + (yMax - yMin - 2 * insetY) * (Double(i) + 0.5) / Double(steps)
+      samples.append((row: min(size - 1, max(0, Int(y * Double(size)))), col: min(size - 1, max(0, Int(x * Double(size))))))
+    }
+  }
+  return samples
+}
+
 private func floatArray(_ data: Data) -> [Float] {
   var result = [Float](repeating: 0, count: data.count / MemoryLayout<Float>.stride)
   _ = result.withUnsafeMutableBytes { data.copyBytes(to: $0) }
@@ -209,7 +241,7 @@ private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
       let height = yMax - yMin
       guard width > 0, height > 0 else { continue }
 
-      things.append([
+      var thing: [String: Any] = [
         "identifier": label,
         "confidence": Double(score),
         "source": "object",
@@ -217,7 +249,12 @@ private func detectThings(in cgImage: CGImage) -> [[String: Any]] {
         "y": yMin + height / 2,
         "width": width,
         "height": height,
-      ])
+      ]
+      let samples = centerSamples(size: objectModelInputSize, xMin: xMin, yMin: yMin, xMax: xMax, yMax: yMax)
+      if let color = averageColor(rgb, size: objectModelInputSize, pixels: samples) {
+        thing["color"] = color
+      }
+      things.append(thing)
     }
     return things
   }
@@ -297,10 +334,11 @@ private func detectSegments(in cgImage: CGImage) -> [[String: Any]] {
     minAreaFraction: segmentationMinAreaFraction
   )
 
+  let step = segmentationInputSize / segmentationGridSize
   return regions.map { region -> [String: Any] in
     // Fläche zu schmal für einen Marker: ohne Position melden.
     let size = region.inscribedRadius >= segmentationMinMarkerRadius ? region.inscribedRadius * 2 : 0
-    return [
+    var segment: [String: Any] = [
       "identifier": region.label,
       "confidence": region.areaFraction,
       "source": "segmentation",
@@ -309,6 +347,13 @@ private func detectSegments(in cgImage: CGImage) -> [[String: Any]] {
       "width": size,
       "height": size,
     ]
+    let samples = region.cells.map { cell in
+      (row: (cell / segmentationGridSize) * step + step / 2, col: (cell % segmentationGridSize) * step + step / 2)
+    }
+    if let color = averageColor(rgb, size: segmentationInputSize, pixels: samples) {
+      segment["color"] = color
+    }
+    return segment
   }
 }
 

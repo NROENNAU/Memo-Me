@@ -138,12 +138,50 @@ private class TFLiteModel(private val assetName: String) {
 // Rand nichts verloren geht) und liefert die RGB-Werte zeilenweise von oben
 // links - das Eingabeformat beider Modelle. offset wird von jedem Wert
 // abgezogen (0 für uint8-Modelle, 128 für int8-Modelle).
-private fun rgbBuffer(bitmap: Bitmap, size: Int, offset: Int): ByteBuffer {
+private fun scaledPixels(bitmap: Bitmap, size: Int): IntArray {
   val resized = Bitmap.createScaledBitmap(bitmap, size, size, true)
   val pixels = IntArray(size * size)
   resized.getPixels(pixels, 0, size, 0, 0, size, size)
   if (resized !== bitmap) resized.recycle()
+  return pixels
+}
 
+// Mittlere Farbe (RGB 0-255) an den gegebenen Pixelindizes - für
+// Farbwörter ("der blaue Himmel").
+private fun averageColor(pixels: IntArray, indices: List<Int>): List<Int>? {
+  if (indices.isEmpty()) return null
+  var red = 0L
+  var green = 0L
+  var blue = 0L
+  for (index in indices) {
+    val pixel = pixels[index]
+    red += (pixel shr 16) and 0xFF
+    green += (pixel shr 8) and 0xFF
+    blue += pixel and 0xFF
+  }
+  return listOf(red, green, blue).map { Math.round(it.toDouble() / indices.size).toInt() }
+}
+
+// Stichproben im mittleren Teil einer Begrenzung (der Rand gehört oft
+// schon zum Hintergrund).
+private fun centerSamples(size: Int, xMin: Float, yMin: Float, xMax: Float, yMax: Float): List<Int> {
+  val steps = 12
+  val insetX = (xMax - xMin) * 0.3f
+  val insetY = (yMax - yMin) * 0.3f
+  val samples = mutableListOf<Int>()
+  for (i in 0 until steps) {
+    for (j in 0 until steps) {
+      val x = xMin + insetX + (xMax - xMin - 2 * insetX) * (j + 0.5f) / steps
+      val y = yMin + insetY + (yMax - yMin - 2 * insetY) * (i + 0.5f) / steps
+      val row = (y * size).toInt().coerceIn(0, size - 1)
+      val col = (x * size).toInt().coerceIn(0, size - 1)
+      samples.add(row * size + col)
+    }
+  }
+  return samples
+}
+
+private fun rgbBuffer(pixels: IntArray, size: Int, offset: Int): ByteBuffer {
   val buffer = ByteBuffer.allocateDirect(size * size * 3)
   buffer.order(ByteOrder.nativeOrder())
   for (pixel in pixels) {
@@ -190,7 +228,8 @@ private fun outputIndex(interpreter: Interpreter, name: String, fallback: Int): 
 private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any>> {
   val labels = objectLabelsFor(context)
   if (labels.isEmpty()) return emptyList()
-  val input = rgbBuffer(bitmap, OBJECT_MODEL_INPUT_SIZE, 0)
+  val pixels = scaledPixels(bitmap, OBJECT_MODEL_INPUT_SIZE)
+  val input = rgbBuffer(pixels, OBJECT_MODEL_INPUT_SIZE, 0)
 
   val things = objectDetectionModel.run(context) { interpreter ->
     val boxes = Array(1) { Array(OBJECT_MODEL_MAX_DETECTIONS) { FloatArray(4) } }
@@ -223,17 +262,19 @@ private fun detectThings(context: Context, bitmap: Bitmap): List<Map<String, Any
       val height = yMax - yMin
       if (width <= 0f || height <= 0f) continue
 
-      results.add(
-        mapOf(
-          "identifier" to label,
-          "confidence" to score.toDouble(),
-          "source" to "object",
-          "x" to (xMin + width / 2f).toDouble(),
-          "y" to (yMin + height / 2f).toDouble(),
-          "width" to width.toDouble(),
-          "height" to height.toDouble()
-        )
+      val thing = mutableMapOf<String, Any>(
+        "identifier" to label,
+        "confidence" to score.toDouble(),
+        "source" to "object",
+        "x" to (xMin + width / 2f).toDouble(),
+        "y" to (yMin + height / 2f).toDouble(),
+        "width" to width.toDouble(),
+        "height" to height.toDouble()
       )
+      averageColor(pixels, centerSamples(OBJECT_MODEL_INPUT_SIZE, xMin, yMin, xMax, yMax))?.let {
+        thing["color"] = it
+      }
+      results.add(thing)
     }
     results
   } ?: emptyList()
@@ -282,8 +323,46 @@ private class SegmentRegion(
   val areaFraction: Double,
   val x: Double,
   val y: Double,
-  val inscribedRadius: Double
+  val inscribedRadius: Double,
+  // Rasterzellen, die wirklich zur Fläche gehören (für ihre Farbe).
+  val cells: List<Int>
 )
+
+// Lücken bis zu dieser Breite (in Rasterzellen) werden geschlossen - z. B.
+// kahle Äste vor dem Himmel, die ihn sonst in viele kleine Stücke teilen.
+private const val CLOSING_RADIUS = 2
+
+// grow: Zelle wird gesetzt, wenn ein Nachbar (8er) gesetzt ist.
+// sonst: Zelle bleibt nur, wenn alle Nachbarn im Raster gesetzt sind.
+private fun morph(mask: BooleanArray, gridSize: Int, grow: Boolean): BooleanArray {
+  val result = mask.copyOf()
+  for (row in 0 until gridSize) {
+    for (col in 0 until gridSize) {
+      var any = false
+      var all = true
+      for (dy in -1..1) {
+        for (dx in -1..1) {
+          val r = row + dy
+          val c = col + dx
+          if (r < 0 || r >= gridSize || c < 0 || c >= gridSize) continue
+          val value = mask[r * gridSize + c]
+          any = any || value
+          all = all && value
+        }
+      }
+      result[row * gridSize + col] = if (grow) any else all
+    }
+  }
+  return result
+}
+
+// Morphologisches Schließen (siehe RegionAnalysis.swift).
+private fun closeMask(mask: BooleanArray, gridSize: Int): BooleanArray {
+  var result = mask
+  repeat(CLOSING_RADIUS) { result = morph(result, gridSize, true) }
+  repeat(CLOSING_RADIUS) { result = morph(result, gridSize, false) }
+  return BooleanArray(mask.size) { result[it] || mask[it] }
+}
 
 // Rechnet identisch zu RegionAnalysis.swift auf iOS.
 private fun analyzeRegions(classMap: IntArray, gridSize: Int, minAreaFraction: Double): List<SegmentRegion> {
@@ -296,21 +375,25 @@ private fun analyzeRegions(classMap: IntArray, gridSize: Int, minAreaFraction: D
     val classIds = group.map { SEGMENTATION_CLASS_NAMES.indexOf(it) }.filter { it >= 0 }.toSet()
     if (classIds.isEmpty()) continue
     val mask = BooleanArray(cellCount) { classMap[it] in classIds }
-    val component = largestComponent(mask, gridSize) ?: continue
-    if (component.size < minCells) continue
+    if (mask.count { it } < minCells) continue
+    val component = largestComponent(closeMask(mask, gridSize), gridSize) ?: continue
+    // Nur Zellen, die wirklich zur Fläche gehören - die geschlossenen
+    // Lücken (Äste usw.) zählen weder zur Größe noch zur Farbe.
+    val ownCells = component.filter { mask[it] }
+    if (ownCells.size < minCells) continue
 
     val inComponent = BooleanArray(cellCount)
+    for (cell in component) inComponent[cell] = true
     var sumX = 0.0
     var sumY = 0.0
     val countsByClass = mutableMapOf<Int, Int>()
-    for (cell in component) {
-      inComponent[cell] = true
+    for (cell in ownCells) {
       sumX += (cell % gridSize).toDouble()
       sumY += (cell / gridSize).toDouble()
       countsByClass[classMap[cell]] = (countsByClass[classMap[cell]] ?: 0) + 1
     }
-    val centroidX = sumX / component.size
-    val centroidY = sumY / component.size
+    val centroidX = sumX / ownCells.size
+    val centroidY = sumY / ownCells.size
 
     // Bei Gleichstand gewinnt die Klasse, die in der Gruppe zuerst steht.
     var labelId = -1
@@ -329,10 +412,10 @@ private fun analyzeRegions(classMap: IntArray, gridSize: Int, minAreaFraction: D
     // größten Abstand zu ihrem Rand (der Fotorand zählt als Rand). Bei
     // Gleichstand der Punkt am nächsten an ihrem Schwerpunkt.
     val distances = chamferDistances(inComponent, gridSize)
-    var bestCell = component[0]
+    var bestCell = ownCells[0]
     var bestDistance = -1
     var bestCentroidOffset = Double.MAX_VALUE
-    for (cell in component) {
+    for (cell in ownCells) {
       val distance = distances[cell]
       val dx = (cell % gridSize) - centroidX
       val dy = (cell / gridSize) - centroidY
@@ -347,10 +430,11 @@ private fun analyzeRegions(classMap: IntArray, gridSize: Int, minAreaFraction: D
     regions.add(
       SegmentRegion(
         label = SEGMENTATION_CLASS_NAMES[labelId],
-        areaFraction = component.size.toDouble() / cellCount,
+        areaFraction = ownCells.size.toDouble() / cellCount,
         x = ((bestCell % gridSize) + 0.5) / gridSize,
         y = ((bestCell / gridSize) + 0.5) / gridSize,
-        inscribedRadius = bestDistance / 3.0 / gridSize
+        inscribedRadius = bestDistance / 3.0 / gridSize,
+        cells = ownCells
       )
     )
   }
@@ -424,9 +508,18 @@ private fun chamferDistances(mask: BooleanArray, gridSize: Int): IntArray {
   return distances
 }
 
+// Pixel in der Mitte einer Rasterzelle (Index in den 512 x 512 Pixeln).
+private fun cellPixelIndex(cell: Int): Int {
+  val step = SEGMENTATION_INPUT_SIZE / SEGMENTATION_GRID_SIZE
+  val pixelRow = (cell / SEGMENTATION_GRID_SIZE) * step + step / 2
+  val pixelCol = (cell % SEGMENTATION_GRID_SIZE) * step + step / 2
+  return pixelRow * SEGMENTATION_INPUT_SIZE + pixelCol
+}
+
 private fun detectSegments(context: Context, bitmap: Bitmap): List<Map<String, Any>> {
   // Modell erwartet int8: Pixelwert - 128.
-  val input = rgbBuffer(bitmap, SEGMENTATION_INPUT_SIZE, 128)
+  val pixels = scaledPixels(bitmap, SEGMENTATION_INPUT_SIZE)
+  val input = rgbBuffer(pixels, SEGMENTATION_INPUT_SIZE, 128)
 
   val classMap = segmentationModel.run(context) { interpreter ->
     // Ausgabe: Klassenindex je Pixel (512 x 512, als Float).
@@ -434,20 +527,17 @@ private fun detectSegments(context: Context, bitmap: Bitmap): List<Map<String, A
     output.order(ByteOrder.nativeOrder())
     interpreter.run(input, output)
     output.rewind()
-    val pixels = output.asFloatBuffer()
+    val classes = output.asFloatBuffer()
 
-    val step = SEGMENTATION_INPUT_SIZE / SEGMENTATION_GRID_SIZE
     IntArray(SEGMENTATION_GRID_SIZE * SEGMENTATION_GRID_SIZE) { cell ->
-      val pixelRow = (cell / SEGMENTATION_GRID_SIZE) * step + step / 2
-      val pixelCol = (cell % SEGMENTATION_GRID_SIZE) * step + step / 2
-      pixels.get(pixelRow * SEGMENTATION_INPUT_SIZE + pixelCol).toInt()
+      classes.get(cellPixelIndex(cell)).toInt()
     }
   } ?: return emptyList()
 
   return analyzeRegions(classMap, SEGMENTATION_GRID_SIZE, SEGMENTATION_MIN_AREA_FRACTION).map { region ->
     // Fläche zu schmal für einen Marker: ohne Position melden.
     val size = if (region.inscribedRadius >= SEGMENTATION_MIN_MARKER_RADIUS) region.inscribedRadius * 2 else 0.0
-    mapOf(
+    val segment = mutableMapOf<String, Any>(
       "identifier" to region.label,
       "confidence" to region.areaFraction,
       "source" to "segmentation",
@@ -456,6 +546,8 @@ private fun detectSegments(context: Context, bitmap: Bitmap): List<Map<String, A
       "width" to size,
       "height" to size
     )
+    averageColor(pixels, region.cells.map { cellPixelIndex(it) })?.let { segment["color"] = it }
+    segment
   }
 }
 

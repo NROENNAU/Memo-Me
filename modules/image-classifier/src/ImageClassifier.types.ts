@@ -20,4 +20,7 @@ export interface ImageObjectLabel extends ImageLabel {
   y: number;
   width: number;
   height: number;
+  // Mittlere Farbe [r, g, b] (0-255) des Bereichs; fehlt bei älteren
+  // App-Versionen und bei Szenen-Labels.
+  color?: number[];
 }
