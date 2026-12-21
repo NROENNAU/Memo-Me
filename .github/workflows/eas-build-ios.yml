@@ -1,21 +1,22 @@
 # Baut die iPhone-App in der Expo-Cloud (EAS Build, kostenloser Tarif) -
 # ganz ohne Mac. Start: GitHub -> Actions -> "iPhone-App bauen" -> Run workflow.
 # Voraussetzung: Repository-Secret EXPO_TOKEN (Zugangsschlüssel von expo.dev).
-# Nach ~20-40 Minuten erscheint unter expo.dev -> Projekt -> Builds ein
-# Installations-Link/QR-Code für das iPhone.
+# production: Build wird automatisch an TestFlight übertragen (nach ~30-60 Min.
+#             als neue Version in der TestFlight-App).
+# preview:    Test-App mit Installations-Link unter expo.dev -> Builds.
 name: iPhone-App bauen
 
 on:
   workflow_dispatch:
     inputs:
       profile:
-        description: 'Build-Profil (preview = eigenständige Test-App)'
+        description: 'production = TestFlight, preview = Installations-Link'
         required: true
-        default: preview
+        default: production
         type: choice
         options:
+          - production
           - preview
-          - development
 
 jobs:
   build:
@@ -36,4 +37,11 @@ jobs:
       - run: npm ci
 
       - name: Build starten (wartet nicht auf das Ende)
-        run: eas build --platform ios --profile ${{ inputs.profile }} --non-interactive --no-wait
+        env:
+          BUILD_PROFILE: ${{ inputs.profile }}
+        run: |
+          if [ "$BUILD_PROFILE" = "production" ]; then
+            eas build --platform ios --profile production --non-interactive --no-wait --auto-submit
+          else
+            eas build --platform ios --profile "$BUILD_PROFILE" --non-interactive --no-wait
+          fi

@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { GameId, MemoryPlayer } from '../types/games';
 import { RootStackParamList } from '../types/navigation';
 import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
+import { supportsLanguageAI } from '../modules/language-ai/src';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameSelection'>;
 
@@ -31,7 +32,8 @@ interface GameOption {
 // Weitere Spiele werden hier einfach als zusätzlicher Eintrag ergänzt.
 const GAMES: GameOption[] = [
   { id: 'memory', title: 'Memory', icon: 'grid-outline' },
-  { id: 'language', title: 'Sprachen lernen', icon: 'language-outline' },
+  // Nur anzeigen, wenn die installierte App das Sprach-Modul enthält.
+  ...(supportsLanguageAI ? [{ id: 'language' as const, title: 'Sprachen lernen', icon: 'language-outline' as const }] : []),
 ];
 
 type PlayerCount = 1 | 2;

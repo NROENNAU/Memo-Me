@@ -1,7 +1,7 @@
 // Brücke zum nativen Sprachmodul (nur iOS): Übersetzung, Umschrift,
 // Wortkarten und Lerngeschichten - alles auf dem Gerät, ohne Server.
 import { Platform } from 'react-native';
-import { requireNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 
 export type ModelAvailability =
   | 'available'
@@ -39,8 +39,11 @@ interface LanguageAINativeModule {
   generateStory(photoContextJson: string, level: string): Promise<StoryResult>;
 }
 
+// Optional geladen: Läuft neuer JavaScript-Code (z. B. per Update) auf einer
+// älteren App-Version ohne dieses Swift-Modul, wird der Sprachmodus nur
+// ausgeblendet, statt dass die App abstürzt.
 const nativeModule =
-  Platform.OS === 'ios' ? requireNativeModule<LanguageAINativeModule>('LanguageAI') : null;
+  Platform.OS === 'ios' ? requireOptionalNativeModule<LanguageAINativeModule>('LanguageAI') : null;
 
 export const supportsLanguageAI = nativeModule !== null;
 

@@ -126,8 +126,9 @@ die On-Device-Übersetzung dagegen schon.
 
 1. Einmalig: auf expo.dev unter *Account settings → Access tokens* einen Token anlegen und
    im GitHub-Repo unter *Settings → Secrets and variables → Actions* als `EXPO_TOKEN` speichern.
-2. GitHub → *Actions* → **„iPhone-App bauen“** → *Run workflow* (Branch wählen, Profil `preview`).
-3. Nach dem Build: expo.dev → Projekt *memo-me* → *Builds* → Installieren (QR-Code/Link am iPhone öffnen).
+2. GitHub → *Actions* → **„iPhone-App bauen“** → *Run workflow* (Profil `production`).
+3. Der Build geht automatisch an TestFlight – nach ~30–60 Minuten als neue Version in der TestFlight-App.
+   (Alternativ Profil `preview`: Installations-Link unter expo.dev → *Builds*.)
 4. Spätere reine Code-Änderungen: **„App-Update senden“** – die App lädt sie beim nächsten Start.
    Änderungen an Swift-Modulen brauchen immer einen neuen Build.
 

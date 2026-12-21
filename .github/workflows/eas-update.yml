@@ -12,6 +12,14 @@ on:
         description: 'Kurze Beschreibung der Änderung'
         required: true
         default: 'Neuer Stand'
+      channel:
+        description: 'production = TestFlight-App, preview = Test-App per Link'
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - preview
 
 jobs:
   update:
@@ -34,4 +42,5 @@ jobs:
       - name: Update für die Test-App veröffentlichen
         env:
           UPDATE_MESSAGE: ${{ inputs.message }}
-        run: eas update --channel preview --platform ios --message "$UPDATE_MESSAGE" --non-interactive
+          UPDATE_CHANNEL: ${{ inputs.channel }}
+        run: eas update --channel "$UPDATE_CHANNEL" --platform ios --message "$UPDATE_MESSAGE" --non-interactive
