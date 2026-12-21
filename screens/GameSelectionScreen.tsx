@@ -42,6 +42,7 @@ import {
   MEMORY_GRID_GAP,
 } from '../services/memoryGameService';
 import { colors, radius, spacing, typography, MIN_TOUCH_TARGET } from '../theme';
+import { supportsLanguageAI } from '../modules/language-ai/src';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameSelection'>;
 
@@ -55,6 +56,8 @@ interface GameOption {
 const GAMES: GameOption[] = [
   { id: 'memory', title: 'Memory', icon: 'grid-outline' },
   { id: 'vocab', title: 'Vokabeln', icon: 'language-outline' },
+  // Kinder-Modus (ohne Lesen) - nur, wenn die installierte App das Sprach-Modul enthält.
+  ...(supportsLanguageAI ? [{ id: 'language' as const, title: 'Kinder', icon: 'happy-outline' as const }] : []),
 ];
 
 type PlayerCount = 1 | 2;
@@ -220,6 +223,7 @@ export function GameSelectionScreen({ route, navigation }: Props) {
     }
 
     if (selectedGame === 'vocab') startVocab(false);
+    if (selectedGame === 'language') navigation.navigate('LanguageHome', { source });
   }
 
   const isMemorySelected = selectedGame === 'memory';
@@ -554,7 +558,7 @@ export function GameSelectionScreen({ route, navigation }: Props) {
             accessibilityLabel="Spiel starten"
             accessibilityState={{ disabled: !canStart }}
           >
-            <Text style={styles.startButtonText}>Spiel starten</Text>
+            <Text style={styles.startButtonText}>{selectedGame === 'language' ? "Los geht's" : 'Spiel starten'}</Text>
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>

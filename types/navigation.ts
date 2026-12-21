@@ -2,6 +2,7 @@
 import { PhotoSource } from './PhotoSource';
 import { MemoryPlayer, VocabGoal } from './games';
 import { LanguageCode, VocabTheme } from './vocab';
+import { LanguageCode as LearningLanguageCode } from '../services/languageConfig';
 
 export type RootStackParamList = {
   Onboarding: undefined;
@@ -27,4 +28,17 @@ export type RootStackParamList = {
   // erreichbar, seit die App auf einzelne, fokussierte Spiele umgestellt wurde.
   PhotoSwipe: { source: PhotoSource };
   Settings: undefined;
+  // Sprachmodus: Wörter aus eigenen Fotos lernen
+  // Kinder-Modus (ohne Lesen); ohne source gilt die Fotoquelle aus dem Elternbereich
+  LanguageHome: { source?: PhotoSource } | undefined;
+  KidDiscovery: { language: LearningLanguageCode; source: PhotoSource };
+  KidQuiz: { language: LearningLanguageCode; source: PhotoSource };
+  KidStory: { language: LearningLanguageCode };
+  KidAlbum: { language: LearningLanguageCode };
+  // Elternbereich + Erwachsenen-Ansichten
+  LanguageParent: { source?: PhotoSource } | undefined;
+  WordDiscovery: { source: PhotoSource; language: LearningLanguageCode };
+  VocabQuiz: { language: LearningLanguageCode; extraRound?: boolean };
+  Story: { language: LearningLanguageCode };
+  Wordbook: { language: LearningLanguageCode };
 };

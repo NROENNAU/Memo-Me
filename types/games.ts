@@ -2,8 +2,8 @@
 // Spielerrunde (ein oder zwei Spieler mit Namen) aufgebaut ist.
 
 // Eindeutige Kennung eines Spiels - Grundlage für die Kachelauswahl im
-// GameSelectionScreen. Weitere Spiele werden hier ergänzt.
-export type GameId = 'memory' | 'vocab';
+// GameSelectionScreen: Memory, Vokabeln und der Kinder-/Sprachmodus.
+export type GameId = 'memory' | 'vocab' | 'language';
 
 export interface MemoryPlayer {
   name: string;
