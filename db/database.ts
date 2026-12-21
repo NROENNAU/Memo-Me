@@ -13,6 +13,7 @@ import {
   CREATE_VOKABEL_FOTOS_TABLE,
   CREATE_VOKABEL_ANTWORTEN_TABLE,
   CREATE_GESCHICHTEN_TABLE,
+  CREATE_KINDER_STICKER_TABLE,
 } from './schema';
 
 const DATABASE_NAME = 'memo-me.db';
@@ -65,4 +66,7 @@ export async function initDatabase(): Promise<void> {
   await database.execAsync(CREATE_VOKABEL_FOTOS_TABLE);
   await database.execAsync(CREATE_VOKABEL_ANTWORTEN_TABLE);
   await database.execAsync(CREATE_GESCHICHTEN_TABLE);
+  await ensureColumn(database, 'Profil', 'kinder_sprachen', 'TEXT');
+  await ensureColumn(database, 'Profil', 'kinder_fotoquelle', 'TEXT');
+  await database.execAsync(CREATE_KINDER_STICKER_TABLE);
 }

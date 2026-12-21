@@ -16,7 +16,14 @@ export type RootStackParamList = {
   PhotoSwipe: { source: PhotoSource };
   Settings: undefined;
   // Sprachmodus: Wörter aus eigenen Fotos lernen
-  LanguageHome: { source: PhotoSource };
+  // Kinder-Modus (ohne Lesen); ohne source gilt die Fotoquelle aus dem Elternbereich
+  LanguageHome: { source?: PhotoSource } | undefined;
+  KidDiscovery: { language: LanguageCode; source: PhotoSource };
+  KidQuiz: { language: LanguageCode; source: PhotoSource };
+  KidStory: { language: LanguageCode };
+  KidAlbum: { language: LanguageCode };
+  // Elternbereich + Erwachsenen-Ansichten
+  LanguageParent: { source?: PhotoSource } | undefined;
   WordDiscovery: { source: PhotoSource; language: LanguageCode };
   VocabQuiz: { language: LanguageCode; extraRound?: boolean };
   Story: { language: LanguageCode };

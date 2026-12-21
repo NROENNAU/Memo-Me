@@ -12,7 +12,12 @@ import { GameSelectionScreen } from './screens/GameSelectionScreen';
 import { MemoryGameScreen } from './screens/MemoryGameScreen';
 import { PhotoSwipeScreen } from './screens/PhotoSwipeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
-import { LanguageHomeScreen } from './screens/LanguageHomeScreen';
+import { LanguageParentScreen } from './screens/LanguageParentScreen';
+import { KidLanguageHomeScreen } from './screens/kid/KidLanguageHomeScreen';
+import { KidDiscoveryScreen } from './screens/kid/KidDiscoveryScreen';
+import { KidQuizScreen } from './screens/kid/KidQuizScreen';
+import { KidStoryScreen } from './screens/kid/KidStoryScreen';
+import { KidAlbumScreen } from './screens/kid/KidAlbumScreen';
 import { WordDiscoveryScreen } from './screens/WordDiscoveryScreen';
 import { VocabQuizScreen } from './screens/VocabQuizScreen';
 import { StoryScreen } from './screens/StoryScreen';
@@ -58,7 +63,12 @@ export default function App() {
                 <Stack.Screen name="MemoryGame" component={MemoryGameScreen} />
                 <Stack.Screen name="PhotoSwipe" component={PhotoSwipeScreen} />
                 <Stack.Screen name="Settings" component={SettingsScreen} options={{ presentation: 'modal' }} />
-                <Stack.Screen name="LanguageHome" component={LanguageHomeScreen} />
+                <Stack.Screen name="LanguageHome" component={KidLanguageHomeScreen} />
+                <Stack.Screen name="KidDiscovery" component={KidDiscoveryScreen} />
+                <Stack.Screen name="KidQuiz" component={KidQuizScreen} />
+                <Stack.Screen name="KidStory" component={KidStoryScreen} />
+                <Stack.Screen name="KidAlbum" component={KidAlbumScreen} />
+                <Stack.Screen name="LanguageParent" component={LanguageParentScreen} />
                 <Stack.Screen name="WordDiscovery" component={WordDiscoveryScreen} />
                 <Stack.Screen name="VocabQuiz" component={VocabQuizScreen} />
                 <Stack.Screen name="Story" component={StoryScreen} />

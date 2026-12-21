@@ -1,6 +1,7 @@
-// Startseite des Sprachmodus: Lernsprache wählen, Lernstand und Serie sehen,
-// fehlende Sprachpakete laden und in Entdecken, Wiederholen, Geschichten und
-// Wortbuch einsteigen.
+// Elternbereich des Sprachmodus (hinter dem Eltern-Schloss im Kinder-Modus):
+// Kinder-Modus einstellen (freigegebene Sprachen, Fotos), Sprachpakete laden
+// und die Erwachsenen-Ansichten (Entdecken, Wiederholen, Geschichten,
+// Wortbuch) öffnen.
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,8 +26,15 @@ import {
   saveLearningLanguage,
 } from '../db/vocabularyRepository';
 import { MIN_WORDS_FOR_QUIZ } from '../services/vocabQuizService';
+import { getKidLanguages, getKidPhotoSource, saveKidLanguages, saveKidPhotoSource } from '../db/kidRepository';
+import { PhotoSource } from '../types/PhotoSource';
 
-type Props = NativeStackScreenProps<RootStackParamList, 'LanguageHome'>;
+const KID_SOURCE_OPTIONS: { label: string; source: PhotoSource }[] = [
+  { label: 'Letzte Fotos', source: { type: 'recent' } },
+  { label: 'Letztes Jahr', source: { type: 'lastYear' } },
+];
+
+type Props = NativeStackScreenProps<RootStackParamList, 'LanguageParent'>;
 
 interface Stats {
   total: number;
@@ -36,13 +44,37 @@ interface Stats {
   practicedToday: boolean;
 }
 
-export function LanguageHomeScreen({ route, navigation }: Props) {
-  const { source } = route.params;
+export function LanguageParentScreen({ route, navigation }: Props) {
+  const routeSource = route.params?.source ?? null;
+  const [kidSource, setKidSource] = useState<PhotoSource>({ type: 'recent' });
+  const [kidLanguages, setKidLanguages] = useState<LanguageCode[]>(['en']);
+  const source = routeSource ?? kidSource;
   const [language, setLanguage] = useState<LanguageCode | null>(null);
   const [readiness, setReadiness] = useState<LanguageReadiness | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
+
+  useEffect(() => {
+    Promise.all([getKidLanguages(), getKidPhotoSource()])
+      .then(([languages, photos]) => {
+        setKidLanguages(languages);
+        setKidSource(photos);
+      })
+      .catch((error) => console.error('Kinder-Einstellungen konnten nicht geladen werden:', error));
+  }, []);
+
+  async function toggleKidLanguage(code: LanguageCode) {
+    const next = kidLanguages.includes(code) ? kidLanguages.filter((entry) => entry !== code) : [...kidLanguages, code];
+    if (next.length === 0) return;
+    setKidLanguages(next);
+    await saveKidLanguages(next);
+  }
+
+  async function chooseKidSource(next: PhotoSource) {
+    setKidSource(next);
+    await saveKidPhotoSource(next);
+  }
 
   useEffect(() => {
     getLearningLanguage()
@@ -109,7 +141,7 @@ export function LanguageHomeScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
         <ScreenHeader
-          title="Sprachen lernen"
+          title="Elternbereich"
           onBack={() => navigation.goBack()}
           right={
             language ? (
@@ -125,6 +157,61 @@ export function LanguageHomeScreen({ route, navigation }: Props) {
           }
         />
 
+        <Text style={styles.sectionTitle}>Kinder-Modus</Text>
+        <Text style={styles.intro}>Welche Sprachen darf dein Kind wählen?</Text>
+        <View style={styles.chipRow}>
+          {LANGUAGE_ORDER.map((code) => {
+            const active = kidLanguages.includes(code);
+            return (
+              <Pressable
+                key={code}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => toggleKidLanguage(code)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: active }}
+                accessibilityLabel={LEARNING_LANGUAGES[code].name}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {active ? '✓ ' : ''}
+                  {LEARNING_LANGUAGES[code].flag} {LEARNING_LANGUAGES[code].name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={styles.intro}>Aus welchen Fotos lernt dein Kind?</Text>
+        <View style={styles.chipRow}>
+          {KID_SOURCE_OPTIONS.map((option) => {
+            const active = kidSource.type === option.source.type;
+            return (
+              <Pressable
+                key={option.source.type}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => chooseKidSource(option.source)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={option.label}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
+              </Pressable>
+            );
+          })}
+          {routeSource && routeSource.type !== 'recent' && routeSource.type !== 'lastYear' ? (
+            <Pressable
+              style={[styles.chip, kidSource.type === routeSource.type && styles.chipActive]}
+              onPress={() => chooseKidSource(routeSource)}
+              accessibilityRole="radio"
+              accessibilityLabel="Aktuelle Auswahl übernehmen"
+            >
+              <Text style={[styles.chipText, kidSource.type === routeSource.type && styles.chipTextActive]}>
+                {routeSource.type === 'album' ? `Album: ${routeSource.albumTitle}` : 'Aktuelle Auswahl'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <Text style={styles.hint}>Sprachpakete müssen für jede freigegebene Sprache geladen sein - dafür oben kurz die Sprache wechseln.</Text>
+
+        <Text style={styles.sectionTitle}>Für Erwachsene</Text>
         <Text style={styles.intro}>
           Lerne Wörter aus deinen eigenen Fotos. Erkennung, Übersetzung und KI laufen komplett auf deinem iPhone.
         </Text>
@@ -288,6 +375,35 @@ const styles = StyleSheet.create({
   content: {
     padding: spacing.xl,
     gap: spacing.lg,
+  },
+  sectionTitle: {
+    ...typography.heading,
+    color: colors.textPrimary,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  chip: {
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: 'center',
+  },
+  chipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  chipText: {
+    ...typography.button,
+    fontSize: 15,
+    color: colors.textPrimary,
+  },
+  chipTextActive: {
+    color: colors.textOnPrimary,
   },
   intro: {
     ...typography.body,

@@ -157,3 +157,13 @@ CREATE TABLE IF NOT EXISTS Geschichten (
   erstellt_am INTEGER NOT NULL
 );
 `;
+
+// Tabelle "KinderSticker": Belohnungen im Kinder-Modus (ein Sticker pro
+// geschaffter Spielrunde).
+export const CREATE_KINDER_STICKER_TABLE = `
+CREATE TABLE IF NOT EXISTS KinderSticker (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sticker TEXT NOT NULL,
+  datum INTEGER NOT NULL
+);
+`;

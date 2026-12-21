@@ -15,7 +15,8 @@ import { AlbumSourceModal } from '../components/AlbumSourceModal';
 import { CustomSourceModal } from '../components/CustomSourceModal';
 import { PhotoSource } from '../types/PhotoSource';
 import { RootStackParamList } from '../types/navigation';
-import { colors, spacing, typography } from '../theme';
+import { colors, radius, spacing, typography } from '../theme';
+import { supportsLanguageAI } from '../modules/language-ai/src';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhotoSource'>;
 
@@ -69,6 +70,19 @@ export function PhotoSourceScreen({ navigation }: Props) {
           </Pressable>
         </View>
 
+        {supportsLanguageAI && !errorMessage ? (
+          // Direkter Einstieg in den Kinder-Sprachmodus: ein großer Papagei,
+          // den auch Kinder ohne Lesen finden.
+          <Pressable
+            style={({ pressed }) => [styles.kidEntry, pressed && styles.kidEntryPressed]}
+            onPress={() => navigation.navigate('LanguageHome')}
+            accessibilityRole="button"
+            accessibilityLabel="Sprachen lernen für Kinder"
+          >
+            <Text style={styles.kidEntryEmoji}>🦜</Text>
+          </Pressable>
+        ) : null}
+
         {errorMessage && <Text style={styles.statusText}>{errorMessage}</Text>}
 
         {!errorMessage && !counts && <ActivityIndicator color={colors.primary} style={styles.loadingIndicator} />}
@@ -120,6 +134,19 @@ export function PhotoSourceScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  kidEntry: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 130,
+    borderRadius: radius.lg * 1.5,
+    backgroundColor: '#6CCB5F',
+  },
+  kidEntryPressed: {
+    transform: [{ scale: 0.97 }],
+  },
+  kidEntryEmoji: {
+    fontSize: 80,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.surface,
